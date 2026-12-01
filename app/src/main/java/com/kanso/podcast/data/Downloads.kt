@@ -7,9 +7,12 @@ import android.os.Environment
 import com.kanso.podcast.data.db.DownloadEntity
 import java.io.File
 import java.net.URI
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Single place for download naming, enqueueing and lookup, shared by the UI and the worker. */
 object EpisodeDownloads {
+    private val enqueueLock = Mutex()
     private val audioExtensions = setOf("mp3", "m4a", "aac", "ogg", "oga", "opus", "mp4", "m4b", "wav", "flac")
 
     fun extensionFor(url: String): String {
@@ -60,11 +63,23 @@ object EpisodeDownloads {
             .setAllowedOverRoaming(!wifiOnly)
     }
 
-    suspend fun enqueue(context: Context, episodeId: String, audioUrl: String, title: String, description: String?): Long {
+    suspend fun enqueue(context: Context, episodeId: String, audioUrl: String, title: String, description: String?): Long = enqueueLock.withLock {
+        val repo = KansoRepository.get(context)
+        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val existing = repo.downloadFor(episodeId)
+        if (existing != null) {
+            val status = manager.query(DownloadManager.Query().setFilterById(existing.downloadId)).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) else null
+            }
+            if (status == DownloadManager.STATUS_PENDING || status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PAUSED ||
+                (status == DownloadManager.STATUS_SUCCESSFUL && localFile(context, episodeId) != null)) return@withLock existing.downloadId
+            manager.remove(existing.downloadId)
+            repo.removeDownload(existing.downloadId)
+        }
         val name = fileName(episodeId, audioUrl)
         val id = (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request(context, audioUrl, name, title, description))
         KansoRepository.get(context).recordDownload(DownloadEntity(episodeId, id, name, audioUrl, title))
-        return id
+        id
     }
 
     /** Re-enqueues a failed download keeping the same file name, so playback can find it later. */

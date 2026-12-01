@@ -200,6 +200,7 @@ class KansoRepository private constructor(context: Context) {
     // Downloads
     suspend fun recordDownload(item: DownloadEntity) = io { dao.upsertDownload(item) }
     suspend fun downloadById(id: Long) = io { dao.downloadById(id) }
+    suspend fun downloadFor(episodeId: String) = io { dao.downloadFor(episodeId) }
     suspend fun removeDownload(id: Long) = io { dao.deleteDownload(id) }
     suspend fun downloadRows() = io { dao.downloadRows() }
     val downloadsFlow: Flow<List<DownloadEntity>> = gated { dao.downloadsFlow() }
