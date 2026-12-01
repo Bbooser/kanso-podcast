@@ -25,7 +25,24 @@ object EpisodeDownloads {
     fun localFile(context: Context, episodeId: String): File? {
         val dir = context.getExternalFilesDir(Environment.DIRECTORY_PODCASTS) ?: return null
         val prefix = filePrefix(episodeId)
-        return dir.listFiles()?.firstOrNull { it.name.startsWith(prefix) && it.length() > 0 }
+        val files = dir.listFiles()?.filter { it.name.startsWith(prefix) && it.length() > 0 } ?: return null
+        if (files.isEmpty()) return null
+        // DownloadManager creates the destination before it has finished writing audio.
+        // Preserve legacy completed files, but never play known pending/failed downloads.
+        val incomplete = runCatching {
+            val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            manager.query(DownloadManager.Query()).use { cursor ->
+                val uri = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI)
+                val status = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
+                buildSet<String> {
+                    while (cursor.moveToNext()) {
+                        if (cursor.getInt(status) != DownloadManager.STATUS_SUCCESSFUL)
+                            cursor.getString(uri)?.let { value -> Uri.parse(value).path?.let { add(it) } }
+                    }
+                }
+            }
+        }.getOrElse { return null }
+        return files.firstOrNull { it.absolutePath !in incomplete }
     }
 
     fun playableUri(context: Context, episodeId: String, audioUrl: String): Uri =

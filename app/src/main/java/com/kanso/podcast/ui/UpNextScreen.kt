@@ -57,6 +57,11 @@ import androidx.compose.ui.zIndex
 /** "A continuación": the current episode plus the queue, reorderable by dragging the handle. */
 @Composable internal fun UpNextScreen(player: PlayerConnection, onOpenPlayer: () -> Unit, onDiscover: () -> Unit, modifier: Modifier) {
     val upNext = player.upNext
+    var confirmClear by remember { mutableStateOf(false) }
+    if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
+        title = { Text("¿Vaciar la cola?") }, text = { Text("Se quitarán los episodios siguientes. El episodio actual seguirá disponible.") },
+        confirmButton = { TextButton(onClick = { player.clearUpNext(); confirmClear = false }) { Text("Vaciar cola") } },
+        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Conservar") } })
     var dragIndex by remember { mutableStateOf<Int?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
     var rowHeight by remember { mutableIntStateOf(1) }
@@ -65,7 +70,7 @@ import androidx.compose.ui.zIndex
     Column(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = Kanso.screenPadding, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("A continuación", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
-            if (upNext.isNotEmpty()) TextButton(onClick = player::clearUpNext) { Text("Vaciar") }
+            if (upNext.isNotEmpty()) TextButton(onClick = { confirmClear = true }) { Text("Vaciar") }
             CastButton(player)
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Kanso.screenPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -73,7 +78,7 @@ import androidx.compose.ui.zIndex
                 Row(Modifier.fillMaxWidth().clip(Kanso.card).background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = onOpenPlayer).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Artwork(player.artwork, player.title, 56.dp, RoundedCornerShape(10.dp)); Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("REPRODUCIENDO", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                        Text(if (player.playing) "REPRODUCIENDO" else "EN PAUSA", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                         Text(player.title, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (player.duration > 0) Text("${formatDuration(remainingCurrent)} restantes", style = MaterialTheme.typography.bodySmall, color = muted)
                     }

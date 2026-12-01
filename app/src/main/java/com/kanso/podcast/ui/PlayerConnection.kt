@@ -162,7 +162,7 @@ internal class PlayerConnection(private val context: Context) {
         trimSilence = extras.getBoolean(KansoPlaybackService.EXTRA_TRIM_SILENCE, false); boost = extras.getInt(KansoPlaybackService.EXTRA_BOOST, 0)
         casting = extras.getBoolean(KansoPlaybackService.EXTRA_CASTING, false)
     }
-    fun retry() { controller?.prepare(); controller?.playWhenReady = true }
+    fun retry() { error = null; controller?.prepare(); controller?.playWhenReady = true }
 
     fun attach(c: MediaController) {
         controller = c
@@ -177,10 +177,11 @@ internal class PlayerConnection(private val context: Context) {
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) { syncQueue() }
             override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) { speed = playbackParameters.speed }
             override fun onPlayerError(e: PlaybackException) { error = when (e.errorCode) {
-                PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "El servidor rechazó la reproducción."
+                PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "El servidor no ofrece este audio ahora. Reintenta o actualiza los episodios del podcast."
+                PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "El archivo descargado ya no existe. Elimina la descarga y vuelve a descargar el episodio."
                 PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "No hay conexión con el servidor del podcast."
                 PlaybackException.ERROR_CODE_IO_CLEARTEXT_NOT_PERMITTED -> "Este episodio usa una conexión no segura (http)."
-                PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> "Este formato de audio no es compatible."
+                PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> "No pudimos leer el audio. Si está descargado, elimina la descarga y vuelve a intentarlo."
                 else -> e.localizedMessage ?: "No se pudo reproducir este episodio."
             } }
         })

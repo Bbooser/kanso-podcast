@@ -48,9 +48,23 @@ import kotlinx.coroutines.delay
 
 private data class LocalDownload(val id: Long, val title: String, val status: Int, val uri: String?, val source: String?, val downloaded: Long, val total: Long)
 
-@Composable internal fun DownloadsScreen(modifier: Modifier, onBack: (() -> Unit)? = null) {
+@Composable internal fun DownloadsScreen(player: PlayerConnection, modifier: Modifier, onBack: (() -> Unit)? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val repo = remember { KansoRepository.get(context.applicationContext) }
+    var message by remember { mutableStateOf<String?>(null) }
+    fun useDownload(download: LocalDownload, queue: Boolean) {
+        scope.launch {
+            runCatching {
+                val known = repo.downloadById(download.id)
+                val row = known?.let { repo.episodeRow(it.episodeId) }
+                if (row == null) { message = "No encontramos este episodio en la biblioteca. Abre su podcast para actualizarlo."; return@launch }
+                if (EpisodeDownloads.localFile(context, row.episode.id) == null) { message = "El archivo ya no está disponible. Elimina esta descarga y descárgalo de nuevo desde el podcast."; return@launch }
+                if (queue) { player.enqueue(row.episode, row.podcastTitle.orEmpty(), row.podcastArtwork); message = "Episodio disponible en la cola" }
+                else player.play(row.episode, row.podcastTitle.orEmpty(), row.podcastArtwork)
+            }.onFailure { message = "No pudimos abrir la descarga. Intenta descargar el episodio de nuevo." }
+        }
+    }
     var downloads by remember { mutableStateOf(queryDownloads(context)) }
     var pendingRemoval by remember { mutableStateOf<LocalDownload?>(null) }
     pendingRemoval?.let { download ->
@@ -67,9 +81,10 @@ private data class LocalDownload(val id: Long, val title: String, val status: In
     LaunchedEffect(Unit) { while (true) { downloads = queryDownloads(context); delay(if (downloads.any { it.status == DownloadManager.STATUS_RUNNING || it.status == DownloadManager.STATUS_PENDING }) 1_500 else 5_000) } }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(Kanso.screenPadding), verticalArrangement = Arrangement.spacedBy(Kanso.itemGap)) {
         item { ScreenHeader("Descargas", "Tus episodios, listos sin conexión.", onBack = onBack) { IconButton(onClick = { downloads = queryDownloads(context) }) { Icon(Icons.Outlined.Refresh, "Actualizar") } } }
+        message?.let { text -> item { Text(text, color = MaterialTheme.colorScheme.secondary) } }
         if (downloads.isEmpty()) item { EmptyState(Icons.Outlined.DownloadForOffline, "Sin descargas", "Descarga episodios desde un podcast o activa las descargas automáticas en Perfil.") }
         items(downloads, key = { it.id }) { d ->
-            Row(Modifier.fillMaxWidth().clip(Kanso.card).background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clip(Kanso.card).background(MaterialTheme.colorScheme.surfaceVariant).clickable(enabled = d.status == DownloadManager.STATUS_SUCCESSFUL, onClickLabel = "Reproducir ${d.title}") { useDownload(d, false) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (d.status == DownloadManager.STATUS_SUCCESSFUL) Icons.Default.OfflinePin else if (d.status == DownloadManager.STATUS_FAILED) Icons.Outlined.ErrorOutline else Icons.Outlined.Downloading, null, tint = MaterialTheme.colorScheme.secondary)
                 Spacer(Modifier.width(Kanso.itemGap))
                 Column(Modifier.weight(1f)) {
@@ -77,6 +92,7 @@ private data class LocalDownload(val id: Long, val title: String, val status: In
                     Text(downloadStatus(d), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(.55f))
                     if (d.status == DownloadManager.STATUS_RUNNING && d.total > 0) LinearProgressIndicator(progress = { d.downloaded.toFloat() / d.total }, Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(2.dp)), color = MaterialTheme.colorScheme.secondary)
                 }
+                if (d.status == DownloadManager.STATUS_SUCCESSFUL) IconButton(onClick = { useDownload(d, true) }) { Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, "Añadir ${d.title} a la cola") }
                 if (d.status == DownloadManager.STATUS_FAILED && d.source != null) IconButton(onClick = { scope.launch { EpisodeDownloads.retry(context, d.id, d.source, d.title); downloads = queryDownloads(context) } }) { Icon(Icons.Outlined.Refresh, "Reintentar") }
                 IconButton(onClick = { pendingRemoval = d }) { Icon(Icons.Outlined.Delete, "Eliminar ${d.title}") }
             }

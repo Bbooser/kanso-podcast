@@ -203,7 +203,7 @@ internal fun LazyListScope.episodeRows(rows: List<EpisodeRow>, player: PlayerCon
         EpisodeListRow(row, player.episodeId == e.id, player.playing, e.id in downloaded,
             onPlay = { if (player.episodeId == e.id) player.toggle() else player.play(e, row.podcastTitle.orEmpty(), row.podcastArtwork) },
             onQueue = { player.enqueue(e, row.podcastTitle.orEmpty(), row.podcastArtwork) }, onClick = { onSelect(e.id) }, showArtwork = showArtwork,
-            onLongClick = onLongSelect?.let { f -> { f(e.id) } }, selected = selection?.let { e.id in it })
+            onLongClick = onLongSelect?.let { f -> { f(e.id) } } ?: { onSelect(e.id) }, selected = selection?.let { e.id in it })
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(.15f))
     }
 }
