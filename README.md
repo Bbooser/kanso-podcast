@@ -1,4 +1,4 @@
-# Kanso Podcast 0.3.0
+# Kanso Podcast 0.4.2
 Una experiencia de podcast serena: menos mantenimiento, más escucha.
 
 App Android nativa en Kotlin + Jetpack Compose (Material 3), minSdk 26, targetSdk 36.
@@ -33,13 +33,20 @@ Además: descargas con el `DownloadManager` (solo Wi‑Fi opcional), automatizac
 ## Aún no implementado
 - Suscripción Kanso+ y anuncios.
 - Sincronización entre dispositivos.
-- Tests automatizados.
+
+La suite de tests unitarios está implementada; se ejecuta con `./gradlew testDebugUnitTest` en un entorno con Android SDK configurado.
 
 ## Red
 Se permite HTTP en claro (vía `res/xml/network_security_config.xml`) solo porque muchos feeds y audios de podcast siguen publicándose en `http://`; solo se confía en CAs del sistema.
 
 ## Compilar
 JDK 17+ (probado con 21) y Android SDK 36: `./gradlew assembleDebug`.
+
+## Novedades 0.4.2
+
+- Versión de estabilización con `versionCode 20`.
+- CI de GitHub para ejecutar tests unitarios y construir el APK debug en cada cambio.
+- Documentación alineada con la cobertura real de tests y la arquitectura Room actual.
 
 ## Novedades 0.3.0
 
