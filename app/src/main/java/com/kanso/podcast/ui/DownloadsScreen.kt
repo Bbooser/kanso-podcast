@@ -52,6 +52,17 @@ private data class LocalDownload(val id: Long, val title: String, val status: In
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var downloads by remember { mutableStateOf(queryDownloads(context)) }
+    var pendingRemoval by remember { mutableStateOf<LocalDownload?>(null) }
+    pendingRemoval?.let { download ->
+        AlertDialog(onDismissRequest = { pendingRemoval = null },
+            title = { Text("¿Eliminar descarga?") },
+            text = { Text("${download.title}\n\nSe eliminará el archivo del dispositivo. Podrás descargarlo de nuevo desde el podcast.") },
+            confirmButton = { TextButton(onClick = {
+                pendingRemoval = null
+                scope.launch { EpisodeDownloads.remove(context, download.id); downloads = queryDownloads(context) }
+            }) { Text("Eliminar") } },
+            dismissButton = { TextButton(onClick = { pendingRemoval = null }) { Text("Conservar") } })
+    }
     // Light polling while something is in flight, so progress moves without a manual refresh.
     LaunchedEffect(Unit) { while (true) { downloads = queryDownloads(context); delay(if (downloads.any { it.status == DownloadManager.STATUS_RUNNING || it.status == DownloadManager.STATUS_PENDING }) 1_500 else 5_000) } }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(Kanso.screenPadding), verticalArrangement = Arrangement.spacedBy(Kanso.itemGap)) {
@@ -67,7 +78,7 @@ private data class LocalDownload(val id: Long, val title: String, val status: In
                     if (d.status == DownloadManager.STATUS_RUNNING && d.total > 0) LinearProgressIndicator(progress = { d.downloaded.toFloat() / d.total }, Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(2.dp)), color = MaterialTheme.colorScheme.secondary)
                 }
                 if (d.status == DownloadManager.STATUS_FAILED && d.source != null) IconButton(onClick = { scope.launch { EpisodeDownloads.retry(context, d.id, d.source, d.title); downloads = queryDownloads(context) } }) { Icon(Icons.Outlined.Refresh, "Reintentar") }
-                IconButton(onClick = { scope.launch { EpisodeDownloads.remove(context, d.id); downloads = queryDownloads(context) } }) { Icon(Icons.Outlined.Delete, "Eliminar") }
+                IconButton(onClick = { pendingRemoval = d }) { Icon(Icons.Outlined.Delete, "Eliminar ${d.title}") }
             }
         }
     }

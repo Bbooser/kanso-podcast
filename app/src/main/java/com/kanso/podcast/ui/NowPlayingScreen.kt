@@ -62,14 +62,12 @@ import com.kanso.podcast.playback.KansoPlaybackService
                 else Box(Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.secondary), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.GraphicEq, null, tint = Color.White) }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(player.title, color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(player.title, color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(player.podcast, color = MaterialTheme.colorScheme.onPrimary.copy(.65f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconButton(onClick = player::skipBack) { Icon(Icons.Outlined.Replay30, "Retroceder 30 segundos", tint = MaterialTheme.colorScheme.onPrimary) }
-                Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onPrimary).clickable(onClick = player::toggle), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onPrimary).clickable(onClickLabel = if (player.playing) "Pausar" else "Reproducir", onClick = player::toggle), contentAlignment = Alignment.Center) {
                     Icon(if (player.playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (player.playing) "Pausar" else "Reproducir", tint = MaterialTheme.colorScheme.primary)
                 }
-                IconButton(onClick = player::skipForward) { Icon(Icons.Outlined.Forward30, "Adelantar 30 segundos", tint = MaterialTheme.colorScheme.onPrimary) }
                 IconButton(onClick = onQueue) { Icon(Icons.AutoMirrored.Outlined.QueueMusic, "A continuación", tint = MaterialTheme.colorScheme.onPrimary) }
             }
             LinearProgressIndicator(progress = { if (player.duration > 0) player.position.toFloat() / player.duration else 0f }, Modifier.fillMaxWidth().height(2.dp), color = MaterialTheme.colorScheme.secondary, trackColor = Color.Transparent)

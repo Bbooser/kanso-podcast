@@ -52,6 +52,8 @@ import com.kanso.podcast.data.db.PodcastEntity
 import com.kanso.podcast.model.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
@@ -74,6 +76,7 @@ internal class DiscoverViewModel(app: android.app.Application) : AndroidViewMode
     var loadingTrending by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
     private val cache = mutableMapOf<Int?, List<PodcastSearchResult>>()
+    private var searchJob: Job? = null
     val subscribed = repo.podcastEntities.map { list -> list.map { it.feedUrl }.toSet() }.stateIn(this, emptySet())
     private val store = com.kanso.podcast.data.RecommendationStore(app)
     var forYou by mutableStateOf(store.load()); private set
@@ -121,11 +124,18 @@ internal class DiscoverViewModel(app: android.app.Application) : AndroidViewMode
         }
     }
     fun submit() {
+        searchJob?.cancel()
         if (query.isBlank()) { results = null; return }
-        searching = true; error = null
-        viewModelScope.launch { runCatching { repo.search(query.trim()) }.onSuccess { results = it }.onFailure { error = it.message ?: "No pudimos completar la búsqueda" }; searching = false }
+        val submitted = query.trim()
+        searching = true; error = null; results = null
+        searchJob = viewModelScope.launch {
+            try { results = repo.search(submitted).distinctBy { it.feedUrl } }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { error = "No pudimos buscar. Comprueba tu conexión o la URL del RSS." }
+            finally { searching = false }
+        }
     }
-    fun clear() { query = ""; results = null }
+    fun clear() { searchJob?.cancel(); query = ""; results = null; searching = false; error = null }
     fun subscribe(p: PodcastSearchResult) = viewModelScope.launch { repo.subscribe(p) }
 }
 
@@ -143,9 +153,19 @@ internal enum class ForYouState { Idle, Loading, Ready, Stale, Empty, NoProfile,
                 trailingIcon = { if (vm.query.isNotEmpty()) IconButton(onClick = vm::clear) { Icon(Icons.Outlined.Close, "Borrar") } },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { vm.submit() }), shape = Kanso.art)
             Spacer(Modifier.height(Kanso.itemGap))
+            FilledTonalButton(onClick = vm::submit, enabled = vm.query.isNotBlank() && !vm.searching,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Kanso.screenPadding)) {
+                Icon(Icons.Outlined.Search, null); Spacer(Modifier.width(8.dp)); Text(if (vm.searching) "Buscando…" else "Buscar")
+            }
+            Spacer(Modifier.height(Kanso.itemGap))
         }
         if (vm.searching) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Kanso.screenPadding), color = MaterialTheme.colorScheme.secondary) }
-        vm.error?.let { item { Text(it, Modifier.padding(horizontal = Kanso.screenPadding, vertical = 8.dp), color = MaterialTheme.colorScheme.error) } }
+        vm.error?.let { message -> item {
+            Column(Modifier.padding(horizontal = Kanso.screenPadding, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+                Text(message, color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = { if (vm.query.isBlank()) vm.refresh() else vm.submit() }) { Text("Reintentar") }
+            }
+        } }
         if (results != null) {
             item { Box(Modifier.padding(horizontal = Kanso.screenPadding)) { SectionLabel("Resultados", "${results.size}") } }
             if (results.isEmpty()) item { Text("Sin resultados para “${vm.query}”.", Modifier.padding(Kanso.screenPadding), color = MaterialTheme.colorScheme.onSurface.copy(.55f)) }

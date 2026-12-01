@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -67,6 +68,7 @@ private sealed interface Overlay {
 /** App shell: five tabs, the floating mini player and stacked detail screens. */
 @Composable fun KansoApp(dark: Boolean, palette: KansoPalette, onDarkChange: (Boolean) -> Unit, onPaletteChange: (KansoPalette) -> Unit) {
     var section by rememberSaveable { mutableStateOf(Section.Podcasts) }
+    val tabState = rememberSaveableStateHolder()
     val stack = remember { mutableStateListOf<Overlay>() }
     var showPlayer by rememberSaveable { mutableStateOf(false) }
     val player = rememberPlayerConnection()
@@ -113,13 +115,13 @@ private sealed interface Overlay {
                 ProfilePage.Settings -> SettingsScreen(dark, palette, onDarkChange, onPaletteChange, m, onBack = pop)
                 else -> EpisodeCollectionScreen(top.page, player, pop, openPodcast, m)
             }
-            null -> when (section) {
+            null -> tabState.SaveableStateProvider(section.name) { when (section) {
                 Section.Podcasts -> PodcastsScreen(player, openPodcast, onOpenFolder = { push(Overlay.Folder(it)) }, onDiscover = { go(Section.Discover) }, m, onSearch = { push(Overlay.Search) })
                 Section.Playlists -> PlaylistsScreen(onOpen = { push(Overlay.Playlist(it)) }, m)
                 Section.Discover -> DiscoverScreen(openPodcast, m)
                 Section.UpNext -> UpNextScreen(player, onOpenPlayer = { showPlayer = true }, onDiscover = { go(Section.Discover) }, m)
                 Section.Profile -> ProfileScreen(onOpen = { push(Overlay.Page(it)) }, m)
-            }
+            } }
         }
     }
 }

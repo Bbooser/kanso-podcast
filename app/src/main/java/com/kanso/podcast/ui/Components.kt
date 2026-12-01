@@ -144,7 +144,7 @@ internal fun remainingMs(e: EpisodeEntity): Long { val total = parseDurationMs(e
 }
 
 @Composable internal fun PlayRing(progress: Float, playing: Boolean, onClick: () -> Unit) {
-    Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(progress = { progress }, Modifier.size(38.dp), color = MaterialTheme.colorScheme.secondary, trackColor = MaterialTheme.colorScheme.secondary.copy(.25f), strokeWidth = 2.dp)
         Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "Pausar" else "Reproducir", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.secondary)
     }
