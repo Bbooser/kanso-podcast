@@ -53,6 +53,8 @@ import com.kanso.podcast.data.EpisodeExtras
 import com.kanso.podcast.data.PodcastDirectory
 import com.kanso.podcast.data.TranscriptCue
 import com.kanso.podcast.playback.KansoPlaybackService
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 
 @Composable internal fun MiniPlayer(player: PlayerConnection, onExpand: () -> Unit, onQueue: () -> Unit) {
     Surface(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp).clip(Kanso.art).clickable(onClick = onExpand), color = MaterialTheme.colorScheme.primary, shape = Kanso.art) {
@@ -108,7 +110,7 @@ internal class NowPlayingViewModel(app: android.app.Application) : AndroidViewMo
 
 private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capítulos"), Transcript("Transcripción"), Bookmarks("Marcadores") }
 
-@Composable internal fun NowPlayingScreen(player: PlayerConnection, onBack: () -> Unit, modifier: Modifier, vm: NowPlayingViewModel = viewModel()) {
+@Composable internal fun NowPlayingScreen(player: PlayerConnection, onBack: () -> Unit, modifier: Modifier, onLibrary: () -> Unit = onBack, vm: NowPlayingViewModel = viewModel()) {
     LaunchedEffect(player.episodeId) { vm.load(player.episodeId) }
     val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
     var timerMenu by remember { mutableStateOf(false) }
@@ -116,6 +118,24 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
     var dragging by remember { mutableStateOf<Float?>(null) }
     var tab by remember { mutableStateOf(PlayerTab.Queue) }
     var sheet by rememberSaveable { mutableStateOf(false) }
+    val libraryAction by rememberUpdatedState(onLibrary)
+    val swipeModifier = Modifier.pointerInput(Unit) {
+        var distance = 0f
+        val threshold = 64.dp.toPx()
+        detectVerticalDragGestures(
+            onDragStart = { distance = 0f },
+            onVerticalDrag = { change, amount -> change.consume(); distance += amount },
+            onDragCancel = { distance = 0f },
+            onDragEnd = {
+                when (playerSwipe(distance, threshold)) {
+                    PlayerSwipe.Library -> libraryAction()
+                    PlayerSwipe.Queue -> { tab = PlayerTab.Queue; sheet = true }
+                    PlayerSwipe.None -> Unit
+                }
+                distance = 0f
+            }
+        )
+    }
     var savedNote by remember { mutableStateOf(false) }
     LaunchedEffect(savedNote) { if (savedNote) { kotlinx.coroutines.delay(1_800); savedNote = false } }
     val timer = when { player.sleepEndOfEpisode -> "Fin del episodio"; player.sleepAt > 0 -> "${((player.sleepAt - System.currentTimeMillis()).coerceAtLeast(0) / 60_000) + 1} min"; else -> "Temporizador" }
@@ -141,7 +161,7 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
     if (sheet) PlayerSheet(player, vm, tabs, tab, { tab = it; if (it == PlayerTab.Transcript) vm.loadTranscript() }, bookmarks, currentChapter, onDismiss = { sheet = false })
 
     // Fixed layout (no scroll): the artwork takes whatever room is left; side by side in landscape.
-    BoxWithConstraints(modifier.fillMaxSize().padding(horizontal = Kanso.screenPadding + 8.dp, vertical = Kanso.screenPadding)) {
+    BoxWithConstraints(modifier.fillMaxSize().then(swipeModifier).padding(horizontal = Kanso.screenPadding + 8.dp, vertical = Kanso.screenPadding)) {
         val landscape = maxWidth > maxHeight
         val compact = maxHeight < 560.dp
         val art = currentChapter?.imageUrl ?: player.artwork
@@ -154,7 +174,7 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
         }
         val header: @Composable () -> Unit = {
             Box(Modifier.fillMaxWidth()) {
-                IconButton(onClick = onBack, Modifier.align(Alignment.CenterStart)) { Icon(Icons.Default.KeyboardArrowDown, "Cerrar") }
+                IconButton(onClick = onLibrary, Modifier.align(Alignment.CenterStart)) { Icon(Icons.Default.KeyboardArrowDown, "Volver a la biblioteca") }
                 Text(if (player.casting) "EN CHROMECAST" else "REPRODUCIENDO", Modifier.align(Alignment.Center), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                 Box(Modifier.align(Alignment.CenterEnd)) { CastButton(player) }
             }
@@ -206,10 +226,10 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
                     }
                     IconButton(onClick = { player.addBookmark(); savedNote = true }) { Icon(if (savedNote) Icons.Default.Bookmark else Icons.Outlined.BookmarkAdd, "Añadir marcador", tint = if (savedNote) MaterialTheme.colorScheme.secondary else LocalContentColor.current) }
                     BadgedBox(badge = { if (player.upNext.isNotEmpty()) Badge(containerColor = MaterialTheme.colorScheme.secondary) { Text("${player.upNext.size}") } }) {
-                        IconButton(onClick = { sheet = true }) { Icon(Icons.AutoMirrored.Outlined.QueueMusic, "Cola, ${player.upNext.size} episodios") }
+                        IconButton(onClick = { tab = PlayerTab.Queue; sheet = true }) { Icon(Icons.AutoMirrored.Outlined.QueueMusic, "Cola, ${player.upNext.size} episodios") }
                     }
                 }
-                Text(if (savedNote) "Marcador guardado" else if (player.sleepAt > 0 || player.sleepEndOfEpisode) "Temporizador: $timer" else " ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                Text(if (savedNote) "Marcador guardado" else if (player.sleepAt > 0 || player.sleepEndOfEpisode) "Temporizador: $timer" else "↓ Biblioteca · ↑ Cola", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
             }
         }
         if (landscape) Column(Modifier.fillMaxSize()) {

@@ -1,4 +1,4 @@
-# Kanso Podcast 0.4.6
+# Kanso Podcast 0.4.7
 Una experiencia de podcast serena: menos mantenimiento, más escucha.
 
 App Android nativa en Kotlin + Jetpack Compose (Material 3), minSdk 26, targetSdk 36.
@@ -41,6 +41,15 @@ Se permite HTTP en claro (vía `res/xml/network_security_config.xml`) solo porqu
 
 ## Compilar
 JDK 17+ (probado con 21) y Android SDK 36: `./gradlew assembleDebug`.
+
+## Novedades 0.4.7
+
+- Deslizar hacia abajo en Now Playing vuelve a la biblioteca sin detener la reproducción.
+- Deslizar hacia arriba abre la cola del reproductor, incluso si antes se consultaron capítulos o transcripciones.
+- Recorrido mínimo de 64 dp, cancelación de gestos y pistas visibles; botones alternativos para ambas acciones.
+- Pruebas unitarias de dirección, recorrido mínimo, densidad y cancelación.
+- `versionName 0.4.7`, `versionCode 25`.
+- Pendiente validación en dispositivo: gestos junto al slider, bloqueo, Bluetooth y escucha offline.
 
 ## Novedades 0.4.6
 
