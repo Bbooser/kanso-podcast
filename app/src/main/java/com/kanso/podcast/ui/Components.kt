@@ -174,6 +174,12 @@ internal fun remainingMs(e: EpisodeEntity): Long { val total = parseDurationMs(e
                 }
             }
             item {
+                OutlinedButton(onClick = { player.enqueueNext(e, title, row.podcastArtwork); onDismiss() },
+                    enabled = player.controller != null && player.episodeId != e.id, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.AutoMirrored.Outlined.PlaylistPlay, null); Spacer(Modifier.width(8.dp)); Text("Reproducir después")
+                }
+            }
+            item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     SheetAction(if (e.favorite) Icons.Default.Star else Icons.Outlined.StarBorder, if (e.favorite) "Destacado" else "Destacar", e.favorite) { actions.toggleFavorite(e) }
                     SheetAction(if (e.listened) Icons.Default.CheckCircle else Icons.Outlined.CheckCircle, if (e.listened) "Escuchado" else "Marcar", e.listened) { actions.toggleListened(e) }

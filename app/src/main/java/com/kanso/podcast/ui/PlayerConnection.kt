@@ -119,6 +119,16 @@ internal class PlayerConnection(private val context: Context) {
         c.addMediaItem(mediaItemFor(e, podcastTitle, fallbackArtwork))
         if (c.mediaItemCount == 1) c.prepare()
     }
+    /** Inserts or moves an episode directly after the current one without interrupting it. */
+    fun enqueueNext(e: EpisodeEntity, podcastTitle: String, fallbackArtwork: String? = null) {
+        val c = controller ?: return
+        val existing = (0 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId == e.id }
+        if (existing != null && existing == c.currentMediaItemIndex) return
+        val target = com.kanso.podcast.data.nextQueueIndex(c.currentMediaItemIndex, existing, c.mediaItemCount)
+        if (existing == null) c.addMediaItem(target, mediaItemFor(e, podcastTitle, fallbackArtwork))
+        else if (existing != target) c.moveMediaItem(existing, target)
+        if (c.mediaItemCount == 1) c.prepare()
+    }
     /** [displayIndex] is relative to [upNext]. */
     fun removeQueued(displayIndex: Int) { val c = controller ?: return; val actual = c.currentMediaItemIndex + 1 + displayIndex; if (actual in 0 until c.mediaItemCount) c.removeMediaItem(actual) }
     fun playQueued(displayIndex: Int) { val c = controller ?: return; val actual = c.currentMediaItemIndex + 1 + displayIndex; if (actual in 0 until c.mediaItemCount) { c.seekTo(actual, 0); c.play() } }

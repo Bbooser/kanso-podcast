@@ -112,7 +112,16 @@ import androidx.compose.ui.zIndex
                         }, tint = muted)
                         Artwork(q.artwork, q.title, 48.dp, RoundedCornerShape(10.dp)); Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) { Text(q.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium); Text(q.podcast, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1) }
-                        IconButton(onClick = { player.removeQueued(index) }) { Icon(Icons.Outlined.Close, "Quitar de la cola") }
+                        var options by remember(q.id) { mutableStateOf(false) }
+                        Box {
+                            IconButton(onClick = { options = true }) { Icon(Icons.Default.MoreVert, "Opciones de ${q.title}") }
+                            DropdownMenu(options, { options = false }) {
+                                DropdownMenuItem(text = { Text("Reproducir después") }, enabled = index > 0, onClick = { options = false; player.move(index, 0) })
+                                DropdownMenuItem(text = { Text("Subir un lugar") }, enabled = index > 0, onClick = { options = false; player.move(index, index - 1) })
+                                DropdownMenuItem(text = { Text("Bajar un lugar") }, enabled = index < upNext.lastIndex, onClick = { options = false; player.move(index, index + 1) })
+                                DropdownMenuItem(text = { Text("Quitar de la cola") }, onClick = { options = false; player.removeQueued(index) })
+                            }
+                        }
                     }
                 }
                 item { Text("Mantén presionado ≡ y arrastra para reordenar.", Modifier.fillMaxWidth().padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = muted, textAlign = TextAlign.Center) }
