@@ -55,6 +55,29 @@ import com.kanso.podcast.data.TranscriptCue
 import com.kanso.podcast.playback.KansoPlaybackService
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
+
+@Composable private fun AnimatedTransportButton(icon: ImageVector, label: String, onClick: () -> Unit, size: Dp = 56.dp, filled: Boolean = false) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) .86f else 1f, spring(dampingRatio = .55f), label = "transportPress")
+    val m = Modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale }
+    val content: @Composable () -> Unit = {
+        AnimatedContent(targetState = icon, label = "transportIcon") { current ->
+            Icon(current, label, Modifier.size(if (filled) size / 2 else 32.dp))
+        }
+    }
+    if (filled) FilledIconButton(onClick, m, interactionSource = interaction,
+        colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.secondary, contentColor = Color.White)) { content() }
+    else IconButton(onClick, m, interactionSource = interaction) { content() }
+}
 
 @Composable internal fun MiniPlayer(player: PlayerConnection, onExpand: () -> Unit, onQueue: () -> Unit) {
     Surface(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp).clip(Kanso.art).clickable(onClick = onExpand), color = MaterialTheme.colorScheme.primary, shape = Kanso.art) {
@@ -119,18 +142,37 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
     var tab by remember { mutableStateOf(PlayerTab.Queue) }
     var sheet by rememberSaveable { mutableStateOf(false) }
     val libraryAction by rememberUpdatedState(onLibrary)
+    val motion = remember { Animatable(0f) }
+    val motionScope = rememberCoroutineScope()
+    var transitioning by remember { mutableStateOf(false) }
     val swipeModifier = Modifier.pointerInput(Unit) {
         var distance = 0f
         val threshold = 64.dp.toPx()
         detectVerticalDragGestures(
             onDragStart = { distance = 0f },
-            onVerticalDrag = { change, amount -> change.consume(); distance += amount },
-            onDragCancel = { distance = 0f },
+            onVerticalDrag = { change, amount ->
+                if (!transitioning) {
+                    change.consume(); distance += amount
+                    val offset = if (distance >= 0) distance else distance * .3f
+                    motionScope.launch { motion.snapTo(offset) }
+                }
+            },
+            onDragCancel = { distance = 0f; motionScope.launch { motion.animateTo(0f, spring()) } },
             onDragEnd = {
-                when (playerSwipe(distance, threshold)) {
-                    PlayerSwipe.Library -> libraryAction()
-                    PlayerSwipe.Queue -> { tab = PlayerTab.Queue; sheet = true }
-                    PlayerSwipe.None -> Unit
+                if (!transitioning) {
+                    val action = playerSwipe(distance, threshold)
+                    transitioning = true
+                    motionScope.launch {
+                        try {
+                            if (action == PlayerSwipe.Library) {
+                                motion.animateTo(size.height.toFloat(), tween(220))
+                                libraryAction()
+                            } else {
+                                if (action == PlayerSwipe.Queue) { tab = PlayerTab.Queue; sheet = true }
+                                motion.animateTo(0f, spring(dampingRatio = .8f))
+                            }
+                        } finally { transitioning = false }
+                    }
                 }
                 distance = 0f
             }
@@ -161,7 +203,7 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
     if (sheet) PlayerSheet(player, vm, tabs, tab, { tab = it; if (it == PlayerTab.Transcript) vm.loadTranscript() }, bookmarks, currentChapter, onDismiss = { sheet = false })
 
     // Fixed layout (no scroll): the artwork takes whatever room is left; side by side in landscape.
-    BoxWithConstraints(modifier.fillMaxSize().then(swipeModifier).padding(horizontal = Kanso.screenPadding + 8.dp, vertical = Kanso.screenPadding)) {
+    BoxWithConstraints(Modifier.graphicsLayer { translationY = motion.value }.then(modifier).fillMaxSize().then(swipeModifier).padding(horizontal = Kanso.screenPadding + 8.dp, vertical = Kanso.screenPadding)) {
         val landscape = maxWidth > maxHeight
         val compact = maxHeight < 560.dp
         val art = currentChapter?.imageUrl ?: player.artwork
@@ -204,13 +246,11 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
                 Spacer(Modifier.height(if (compact) 2.dp else Kanso.itemGap))
                 val play = if (compact) 64.dp else 80.dp
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { val prev = vm.chapters.lastOrNull { it.startMs < player.position - 3_000 }; if (prev != null) player.controller?.seekTo(prev.startMs) else player.controller?.seekToPreviousMediaItem() }) { Icon(Icons.Default.SkipPrevious, "Anterior") }
-                    IconButton(onClick = player::skipBack, Modifier.size(56.dp)) { Icon(Icons.Outlined.Replay30, "Retroceder 30 segundos", Modifier.size(32.dp)) }
-                    FilledIconButton(onClick = player::toggle, modifier = Modifier.size(play), colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.secondary)) {
-                        Icon(if (player.playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (player.playing) "Pausar" else "Reproducir", Modifier.size(play / 2), tint = Color.White)
-                    }
-                    IconButton(onClick = player::skipForward, Modifier.size(56.dp)) { Icon(Icons.Outlined.Forward30, "Adelantar 30 segundos", Modifier.size(32.dp)) }
-                    IconButton(onClick = { val next = vm.chapters.firstOrNull { it.startMs > player.position + 1_000 }; if (next != null) player.controller?.seekTo(next.startMs) else player.controller?.seekToNextMediaItem() }) { Icon(Icons.Default.SkipNext, "Siguiente") }
+                    AnimatedTransportButton(Icons.Default.SkipPrevious, "Anterior", { val prev = vm.chapters.lastOrNull { it.startMs < player.position - 3_000 }; if (prev != null) player.controller?.seekTo(prev.startMs) else player.controller?.seekToPreviousMediaItem() }, size = 48.dp)
+                    AnimatedTransportButton(Icons.Outlined.Replay30, "Retroceder 30 segundos", player::skipBack)
+                    AnimatedTransportButton(if (player.playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (player.playing) "Pausar" else "Reproducir", player::toggle, play, filled = true)
+                    AnimatedTransportButton(Icons.Outlined.Forward30, "Adelantar 30 segundos", player::skipForward)
+                    AnimatedTransportButton(Icons.Default.SkipNext, "Siguiente", { val next = vm.chapters.firstOrNull { it.startMs > player.position + 1_000 }; if (next != null) player.controller?.seekTo(next.startMs) else player.controller?.seekToNextMediaItem() }, size = 48.dp)
                 }
                 Spacer(Modifier.height(if (compact) 0.dp else Kanso.itemGap))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {

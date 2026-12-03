@@ -102,7 +102,12 @@ private sealed interface Overlay {
         val m = Modifier.padding(padding)
         val pop: () -> Unit = { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
         val top = stack.lastOrNull()
-        if (showPlayer) NowPlayingScreen(player, onBack = { showPlayer = false }, m, onLibrary = { go(Section.Podcasts) })
+        if (showPlayer) Box(m.fillMaxSize()) {
+            // Library is revealed under the moving player rather than a blank screen.
+            PodcastsScreen(player, openPodcast, onOpenFolder = { go(Section.Podcasts); push(Overlay.Folder(it)) },
+                onDiscover = { go(Section.Discover) }, Modifier.fillMaxSize(), onSearch = { go(Section.Podcasts); push(Overlay.Search) })
+            NowPlayingScreen(player, onBack = { showPlayer = false }, Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), onLibrary = { go(Section.Podcasts) })
+        }
         else when (top) {
             is Overlay.Podcast -> PodcastDetailScreen(top.podcast, player, onBack = pop, m)
             is Overlay.Folder -> PodcastsScreen(player, openPodcast, onOpenFolder = { push(Overlay.Folder(it)) }, onDiscover = { go(Section.Discover) }, m, folder = top.name, onBack = pop, onSearch = { push(Overlay.Search) })
