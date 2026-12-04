@@ -87,7 +87,7 @@ class KansoPlaybackService : MediaLibraryService() {
     private val progressRunnable = object : Runnable {
         override fun run() {
             trackStats(); checkOutro()
-            if (++tickCount % 5 == 0) saveEpisodeProgress()
+            if (++tickCount % 5 == 0) { saveEpisodeProgress(); persistSession() }
             if (tickCount % 15 == 0) flushStats()
             if (active.isPlaying) handler.postDelayed(this, TICK_MS)
         }
@@ -246,14 +246,17 @@ class KansoPlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        restoreFadeVolume()
         trackStats(); val l = pendingListened; val sv = pendingSaved
         if (l > 0) runBlocking { repo.addListening(l, sv, lastTickId?.let { repo.podcastForEpisode(it)?.feedUrl }) }
+        // Capture the active session before releasing Cast or replacing session.player.
+        val closing = active
+        val id = closing.currentMediaItem?.mediaId; val position = closing.currentPosition
+        if (id != null && closing.playbackState != Player.STATE_ENDED) runBlocking { repo.setProgress(id, position.coerceAtLeast(0)) }
+        if (restored) { persistSession(); val queue = snapshotQueue(); runBlocking { repo.replaceQueue(queue) } }
         if (session.player !== player) { session.player = player }
         castPlayer?.setSessionAvailabilityListener(null); castPlayer?.release()
         runCatching { loudness?.release() }
-        val id = player.currentMediaItem?.mediaId; val position = player.currentPosition
-        if (id != null && player.playbackState != Player.STATE_ENDED) runBlocking { repo.setProgress(id, position.coerceAtLeast(0)) }
-        if (restored) { persistSession(); runBlocking { repo.replaceQueue(snapshotQueue()) } }
         scope.cancel()
         session.release()
         player.release()
@@ -262,7 +265,8 @@ class KansoPlaybackService : MediaLibraryService() {
 
     override fun onTaskRemoved(rootIntent: android.content.Intent?) {
         saveEpisodeProgress()
-        if (!player.playWhenReady) stopSelf()
+        persistSession()
+        if (!active.playWhenReady) stopSelf()
     }
 
     /** Per-episode resume position, saved here so it works with the screen off or the UI closed. */
@@ -334,6 +338,10 @@ class KansoPlaybackService : MediaLibraryService() {
         }
         currentEpisodeId = player.currentMediaItem?.mediaId
         restored = true
+        // Commands may have arrived while Room was loading. Persist the live timeline,
+        // including those commands, instead of leaving the previous queue on disk.
+        persistSession()
+        persistQueue()
         scope.launch { repo.autoQueuePending().collect { if (it.isNotEmpty()) consumeAutoQueue(it) } }
     }
 
