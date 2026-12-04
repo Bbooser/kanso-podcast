@@ -331,9 +331,12 @@ class KansoPlaybackService : MediaLibraryService() {
                         .setMediaMetadata(MediaMetadata.Builder().setTitle(e.title).setArtist(e.artist).setArtworkUri(e.artworkUrl?.let(Uri::parse)).build()).build()
                 }
                 val index = prefs.getInt("index", 0).coerceIn(items.indices)
-                player.setMediaItems(items, index, prefs.getLong("position", 0L).coerceAtLeast(0L))
-                player.setPlaybackSpeed(prefs.getFloat("speed", 1f).takeIf { it in 0.5f..3f } ?: 1f)
-                player.prepare()
+                // Loading episode URLs suspends; a controller may have started playback meanwhile.
+                if (player.mediaItemCount == 0) {
+                    player.setMediaItems(items, index, prefs.getLong("position", 0L).coerceAtLeast(0L))
+                    player.setPlaybackSpeed(prefs.getFloat("speed", 1f).takeIf { it in 0.5f..3f } ?: 1f)
+                    player.prepare()
+                }
             }
         }
         currentEpisodeId = player.currentMediaItem?.mediaId

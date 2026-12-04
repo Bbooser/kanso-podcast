@@ -83,17 +83,18 @@ object EpisodeDownloads {
     }
 
     /** Re-enqueues a failed download keeping the same file name, so playback can find it later. */
-    suspend fun retry(context: Context, downloadId: Long, sourceUrl: String, title: String) {
+    suspend fun retry(context: Context, downloadId: Long, sourceUrl: String, title: String) = enqueueLock.withLock {
         val repo = KansoRepository.get(context)
-        val known = repo.downloadById(downloadId)
+        val known = repo.downloadById(downloadId) ?: return@withLock
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        manager.remove(downloadId); repo.removeDownload(downloadId)
-        val name = known?.fileName ?: "${sourceUrl.hashCode()}.${extensionFor(sourceUrl)}"
+        manager.remove(downloadId)
+        val name = known.fileName
         val newId = manager.enqueue(request(context, sourceUrl, name, title, null))
-        if (known != null) repo.recordDownload(known.copy(downloadId = newId))
+        // Keep the old database record if enqueue fails, so the user can retry again.
+        repo.recordDownload(known.copy(downloadId = newId))
     }
 
-    suspend fun remove(context: Context, downloadId: Long) {
+    suspend fun remove(context: Context, downloadId: Long) = enqueueLock.withLock {
         (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).remove(downloadId)
         KansoRepository.get(context).removeDownload(downloadId)
     }

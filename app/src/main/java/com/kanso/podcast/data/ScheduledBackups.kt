@@ -44,7 +44,8 @@ class ScheduledBackupWorker(context: Context, params: WorkerParameters) : Corout
                 prefs.edit().putLong("last_success", backup.createdAt).remove("error").apply()
                 val files = children(folder)
                 val remove = backupNamesToRemove(files.map { it.first }, prefs.getInt("keep", 3)).toSet()
-                files.filter { it.first in remove }.forEach { check(Docs.deleteDocument(resolver, it.second)) }
+                val cleanupOk = files.filter { it.first in remove }.all { runCatching { Docs.deleteDocument(resolver, it.second) }.getOrDefault(false) }
+                if (!cleanupOk) prefs.edit().putString("error", "Respaldo guardado, pero no se pudieron eliminar todas las copias antiguas.").apply()
             }
             Result.success()
         } catch (cancelled: CancellationException) { throw cancelled }

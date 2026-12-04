@@ -61,7 +61,15 @@ data class KansoBackup(
 
         fun read(input: InputStream): KansoBackup = ZipInputStream(input).use { zip ->
             generateSequence { zip.nextEntry }.firstOrNull { it.name == ENTRY } ?: throw BackupException("El archivo no es un respaldo de Kanso")
-            fromJson(JSONObject(zip.readBytes().decodeToString()))
+            val bytes = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            while (true) {
+                val count = zip.read(buffer)
+                if (count < 0) break
+                if (bytes.size() + count > 16 * 1024 * 1024) throw BackupException("El respaldo supera el límite de 16 MiB de datos; no se modificó la biblioteca")
+                bytes.write(buffer, 0, count)
+            }
+            fromJson(JSONObject(bytes.toString("UTF-8")))
         }
 
         fun fromJson(o: JSONObject): KansoBackup {
