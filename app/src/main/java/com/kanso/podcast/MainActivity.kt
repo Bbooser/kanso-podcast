@@ -24,11 +24,20 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(Unit) { if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
             val prefs = remember { getSharedPreferences("appearance", MODE_PRIVATE) }
             var dark by remember { mutableStateOf(prefs.getBoolean("dark", false)) }
+            var systemTheme by remember { mutableStateOf(prefs.getBoolean("system_theme", false)) }
+            DisposableEffect(prefs) {
+                val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                    if (key == "system_theme") systemTheme = prefs.getBoolean("system_theme", false)
+                }
+                prefs.registerOnSharedPreferenceChangeListener(listener)
+                onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+            }
+            val effectiveDark = if (systemTheme) androidx.compose.foundation.isSystemInDarkTheme() else dark
             var palette by remember {
                 mutableStateOf(runCatching { KansoPalette.valueOf(prefs.getString("palette", "Tierra")!!) }.getOrDefault(KansoPalette.Tierra))
             }
-            KansoTheme(dark, palette) {
-                KansoApp(dark, palette,
+            KansoTheme(effectiveDark, palette) {
+                KansoApp(effectiveDark, palette,
                     onDarkChange = { dark = it; prefs.edit().putBoolean("dark", it).apply() },
                     onPaletteChange = { palette = it; prefs.edit().putString("palette", it.name).apply() }
                 )

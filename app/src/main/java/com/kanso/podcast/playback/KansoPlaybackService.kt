@@ -54,7 +54,27 @@ class KansoPlaybackService : MediaLibraryService() {
     private var restored = false
     private var sleepAt = 0L
     private var currentEpisodeId: String? = null
-    private val sleepRunnable = Runnable { player.pause(); clearSleepTimer() }
+    private val sleepRunnable = Runnable { active.pause(); clearSleepTimer() }
+    private var fadingPlayer: Player? = null
+    private var volumeBeforeFade = 1f
+    private val fadeRunnable = object : Runnable {
+        override fun run() {
+            if (sleepAt <= 0) return
+            val remaining = sleepAt - System.currentTimeMillis()
+            if (getSharedPreferences("playback_options", MODE_PRIVATE).getBoolean("sleep_fade", true) && remaining <= 10_000 && active.isPlaying) {
+                if (fadingPlayer !== active) {
+                    restoreFadeVolume()
+                    fadingPlayer = active; volumeBeforeFade = active.volume
+                }
+                active.volume = volumeBeforeFade * com.kanso.podcast.data.sleepFadeFraction(remaining)
+            }
+            if (remaining > 0) handler.postDelayed(this, 500)
+        }
+    }
+    private fun restoreFadeVolume() {
+        fadingPlayer?.let { it.volume = volumeBeforeFade }
+        fadingPlayer = null
+    }
     private var castPlayer: CastPlayer? = null
     private var loudness: LoudnessEnhancer? = null
     /** The player currently behind the session (local ExoPlayer or Chromecast). */
@@ -259,11 +279,13 @@ class KansoPlaybackService : MediaLibraryService() {
     /** minutes > 0: pause after N minutes; END_OF_EPISODE: pause when the current episode ends; 0: cancel. Never stacks. */
     private fun setSleepTimer(minutes: Int) {
         handler.removeCallbacks(sleepRunnable)
+        handler.removeCallbacks(fadeRunnable)
+        restoreFadeVolume()
         player.pauseAtEndOfMediaItems = false
         sleepAt = 0L
         when {
             minutes == END_OF_EPISODE -> player.pauseAtEndOfMediaItems = true
-            minutes > 0 -> { sleepAt = System.currentTimeMillis() + minutes * 60_000L; handler.postDelayed(sleepRunnable, minutes * 60_000L) }
+            minutes > 0 -> { sleepAt = System.currentTimeMillis() + minutes * 60_000L; handler.postDelayed(sleepRunnable, minutes * 60_000L); handler.postDelayed(fadeRunnable, (minutes * 60_000L - 10_000).coerceAtLeast(0)) }
         }
         publishExtras()
     }

@@ -163,8 +163,10 @@ internal class PlayerConnection(private val context: Context) {
     fun toggle() { controller?.let { if (it.isPlaying) it.pause() else it.play() } }
     fun seekTo(ms: Long) { controller?.seekTo(ms.coerceAtLeast(0)) }
     fun seekBy(delta: Long) { controller?.let { it.seekTo((it.currentPosition + delta).coerceAtLeast(0)) } }
-    fun skipBack() { controller?.seekBack() }
-    fun skipForward() { controller?.seekForward() }
+    val backSeconds get() = context.getSharedPreferences("playback_options", 0).getInt("back_seconds", 30).takeIf { it in listOf(10, 15, 30, 60) } ?: 30
+    val forwardSeconds get() = context.getSharedPreferences("playback_options", 0).getInt("forward_seconds", 30).takeIf { it in listOf(10, 15, 30, 60) } ?: 30
+    fun skipBack() { seekBy(-backSeconds * 1_000L) }
+    fun skipForward() { seekBy(forwardSeconds * 1_000L) }
     fun cycleSpeed() { speed = SPEEDS.firstOrNull { it > speed + 0.01f } ?: SPEEDS.first(); controller?.setPlaybackSpeed(speed) }
     fun setSleepTimer(minutes: Int) { controller?.sendCustomCommand(SessionCommand(KansoPlaybackService.COMMAND_SLEEP_TIMER, Bundle.EMPTY), Bundle().apply { putInt(KansoPlaybackService.ARG_MINUTES, minutes) }) }
     fun readSleepExtras(extras: Bundle) {

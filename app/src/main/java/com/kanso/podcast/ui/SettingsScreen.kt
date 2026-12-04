@@ -59,6 +59,12 @@ internal class SettingsViewModel(app: android.app.Application) : AndroidViewMode
 @Composable internal fun SettingsScreen(dark: Boolean, palette: KansoPalette, onDarkChange: (Boolean) -> Unit, onPaletteChange: (KansoPalette) -> Unit, modifier: Modifier, onBack: (() -> Unit)? = null, vm: SettingsViewModel = viewModel()) {
     val context = LocalContext.current; val prefs = remember { context.getSharedPreferences("automation", 0) }
     val scope = rememberCoroutineScope()
+    val appearance = remember { context.getSharedPreferences("appearance", 0) }
+    val playback = remember { context.getSharedPreferences("playback_options", 0) }
+    var systemTheme by remember { mutableStateOf(appearance.getBoolean("system_theme", false)) }
+    var backSeconds by remember { mutableIntStateOf(playback.getInt("back_seconds", 30)) }
+    var forwardSeconds by remember { mutableIntStateOf(playback.getInt("forward_seconds", 30)) }
+    var fade by remember { mutableStateOf(playback.getBoolean("sleep_fade", true)) }
     val subscriptions by vm.podcasts.collectAsStateWithLifecycle()
     var transferMessage by remember { mutableStateOf<String?>(null) }
     var refreshMessage by remember { mutableStateOf<String?>(null) }
@@ -105,8 +111,20 @@ internal class SettingsViewModel(app: android.app.Application) : AndroidViewMode
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(Kanso.screenPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ScreenHeader("Ajustes", "Automatiza y hazlo tuyo.", onBack = onBack) }
         item { SectionLabel("Apariencia") }
-        item { ToggleSetting(if (dark) Icons.Outlined.DarkMode else Icons.Outlined.LightMode, "Modo oscuro", dark, onDarkChange) }
+        item { ToggleSetting(Icons.Outlined.SettingsBrightness, "Seguir tema del sistema", systemTheme) { systemTheme = it; appearance.edit().putBoolean("system_theme", it).apply() } }
+        if (!systemTheme) item { ToggleSetting(if (dark) Icons.Outlined.DarkMode else Icons.Outlined.LightMode, "Modo oscuro", dark, onDarkChange) }
         item { PalettePicker(palette, onPaletteChange) }
+        item { SectionLabel("Reproducción") }
+        item {
+            Text("Saltos en la app", style = MaterialTheme.typography.titleMedium)
+            Text("Retroceder", style = MaterialTheme.typography.bodySmall)
+            Row { listOf(10, 15, 30, 60).forEach { seconds -> TextButton(onClick = { backSeconds = seconds; playback.edit().putInt("back_seconds", seconds).apply() }) { Text(if (backSeconds == seconds) "✓ ${seconds}s" else "${seconds}s") } } }
+            Text("Adelantar", style = MaterialTheme.typography.bodySmall)
+            Row { listOf(10, 15, 30, 60).forEach { seconds -> TextButton(onClick = { forwardSeconds = seconds; playback.edit().putInt("forward_seconds", seconds).apply() }) { Text(if (forwardSeconds == seconds) "✓ ${seconds}s" else "${seconds}s") } } }
+            Text("Los controles externos mantienen sus saltos actuales.", style = MaterialTheme.typography.bodySmall)
+        }
+        item { ToggleSetting(Icons.Outlined.Timer, "Bajar volumen al terminar temporizador", fade) { fade = it; playback.edit().putBoolean("sleep_fade", it).apply() } }
+        item { Text("Reduce el volumen en los últimos 10 segundos del temporizador por minutos.", style = MaterialTheme.typography.bodySmall) }
         item { SectionLabel("Automatización") }
         item { NumberSetting(Icons.Outlined.Download, "Descargas por podcast", if (count == 0) "Desactivadas" else "$count episodios nuevos", count, 0..10) { count = it; persist() } }
         item { ToggleSetting(Icons.Outlined.Inventory2, "Archivar al terminar", archive) { archive = it; persist() } }

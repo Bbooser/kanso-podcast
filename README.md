@@ -1,4 +1,4 @@
-# Kanso Podcast 0.4.8
+# Kanso Podcast 0.4.9
 Una experiencia de podcast serena: menos mantenimiento, más escucha.
 
 App Android nativa en Kotlin + Jetpack Compose (Material 3), minSdk 26, targetSdk 36.
@@ -41,6 +41,15 @@ Se permite HTTP en claro (vía `res/xml/network_security_config.xml`) solo porqu
 
 ## Compilar
 JDK 17+ (probado con 21) y Android SDK 36: `./gradlew assembleDebug`.
+
+## Novedades 0.4.9
+
+- Tema opcional que sigue los cambios claro/oscuro del sistema.
+- Saltos independientes en la app de 10, 15, 30 o 60 segundos; los controles externos conservan sus saltos actuales.
+- Apagado gradual opcional en los últimos 10 segundos del temporizador por minutos; restaura el volumen al cancelar o finalizar.
+- Compartir desde Now Playing incluye título, podcast, minuto y enlace al audio con `#t=segundos` (compatibilidad según la app receptora).
+- Pruebas del cálculo de volumen y formato de enlaces compartidos.
+- `versionName 0.4.9`, `versionCode 27`.
 
 ## Novedades 0.4.8
 

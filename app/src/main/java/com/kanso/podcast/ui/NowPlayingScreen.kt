@@ -179,6 +179,18 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
         )
     }
     var savedNote by remember { mutableStateOf(false) }
+    val shareContext = LocalContext.current
+    var shareError by remember { mutableStateOf(false) }
+    fun shareEpisode() {
+        motionScope.launch {
+            runCatching {
+                val episode = KansoRepository.get(shareContext).episode(player.episodeId) ?: error("Missing episode")
+                val text = com.kanso.podcast.data.episodeShareText(episode.title, player.podcast, episode.audioUrl, player.position)
+                val intent = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text)
+                shareContext.startActivity(android.content.Intent.createChooser(intent, "Compartir episodio y minuto"))
+            }.onFailure { shareError = true }
+        }
+    }
     LaunchedEffect(savedNote) { if (savedNote) { kotlinx.coroutines.delay(1_800); savedNote = false } }
     val timer = when { player.sleepEndOfEpisode -> "Fin del episodio"; player.sleepAt > 0 -> "${((player.sleepAt - System.currentTimeMillis()).coerceAtLeast(0) / 60_000) + 1} min"; else -> "Temporizador" }
     val muted = MaterialTheme.colorScheme.onSurface.copy(.55f)
@@ -218,7 +230,10 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
             Box(Modifier.fillMaxWidth()) {
                 IconButton(onClick = onLibrary, Modifier.align(Alignment.CenterStart)) { Icon(Icons.Default.KeyboardArrowDown, "Volver a la biblioteca") }
                 Text(if (player.casting) "EN CHROMECAST" else "REPRODUCIENDO", Modifier.align(Alignment.Center), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
-                Box(Modifier.align(Alignment.CenterEnd)) { CastButton(player) }
+                Row(Modifier.align(Alignment.CenterEnd)) {
+                    IconButton(onClick = ::shareEpisode) { Icon(Icons.Default.Share, "Compartir episodio desde el minuto actual") }
+                    CastButton(player)
+                }
             }
         }
         val controls: @Composable () -> Unit = {
@@ -247,9 +262,9 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
                 val play = if (compact) 64.dp else 80.dp
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     AnimatedTransportButton(Icons.Default.SkipPrevious, "Anterior", { val prev = vm.chapters.lastOrNull { it.startMs < player.position - 3_000 }; if (prev != null) player.controller?.seekTo(prev.startMs) else player.controller?.seekToPreviousMediaItem() }, size = 48.dp)
-                    AnimatedTransportButton(Icons.Outlined.Replay30, "Retroceder 30 segundos", player::skipBack)
+                    AnimatedTransportButton(Icons.Outlined.Replay, "Retroceder ${player.backSeconds} segundos", player::skipBack)
                     AnimatedTransportButton(if (player.playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (player.playing) "Pausar" else "Reproducir", player::toggle, play, filled = true)
-                    AnimatedTransportButton(Icons.Outlined.Forward30, "Adelantar 30 segundos", player::skipForward)
+                    AnimatedTransportButton(Icons.Outlined.FastForward, "Adelantar ${player.forwardSeconds} segundos", player::skipForward)
                     AnimatedTransportButton(Icons.Default.SkipNext, "Siguiente", { val next = vm.chapters.firstOrNull { it.startMs > player.position + 1_000 }; if (next != null) player.controller?.seekTo(next.startMs) else player.controller?.seekToNextMediaItem() }, size = 48.dp)
                 }
                 Spacer(Modifier.height(if (compact) 0.dp else Kanso.itemGap))
@@ -270,6 +285,7 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
                     }
                 }
                 Text(if (savedNote) "Marcador guardado" else if (player.sleepAt > 0 || player.sleepEndOfEpisode) "Temporizador: $timer" else "↓ Biblioteca · ↑ Cola", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                if (shareError) Text("No se pudo compartir este episodio.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
             }
         }
         if (landscape) Column(Modifier.fillMaxSize()) {
