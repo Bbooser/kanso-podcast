@@ -1,4 +1,4 @@
-# Kanso Podcast 0.4.9
+# Kanso Podcast 0.4.10
 Una experiencia de podcast serena: menos mantenimiento, más escucha.
 
 App Android nativa en Kotlin + Jetpack Compose (Material 3), minSdk 26, targetSdk 36.
@@ -41,6 +41,16 @@ Se permite HTTP en claro (vía `res/xml/network_security_config.xml`) solo porqu
 
 ## Compilar
 JDK 17+ (probado con 21) y Android SDK 36: `./gradlew assembleDebug`.
+
+## Novedades 0.4.10
+
+- Respaldos locales mediante selección de carpeta de Android, sin cuenta ni servidor.
+- Programación diaria o semanal con WorkManager, ejecución manual y conservación de 3–5 copias.
+- Subcarpeta Kanso Automatic Backups; verificación de lectura antes de rotar archivos automáticos. No se eliminan respaldos manuales.
+- Fecha del último respaldo y mensajes de error. Restauración con la vista previa y opciones combinar/reemplazar existentes.
+- También respalda los ajustes playback_options (saltos y apagado gradual).
+- Android decide la hora de ejecución; el usuario debe seleccionar una carpeta y habilitar la frecuencia en Ajustes.
+- `versionName 0.4.10`, `versionCode 28`.
 
 ## Novedades 0.4.9
 

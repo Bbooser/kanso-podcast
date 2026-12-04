@@ -159,6 +159,7 @@ internal class SettingsViewModel(app: android.app.Application) : AndroidViewMode
         item { SectionLabel("Almacenamiento") }
         item { StorageCard() }
         item { SectionLabel("Mantenimiento") }
+        item { ScheduledBackupSettings() }
         item {
             OutlinedButton(onClick = { androidx.work.WorkManager.getInstance(context).enqueue(androidx.work.OneTimeWorkRequestBuilder<AutomationWorker>().build()); refreshMessage = "Actualización programada" }, Modifier.fillMaxWidth()) {
                 Icon(Icons.Outlined.Sync, null); Spacer(Modifier.width(8.dp)); Text("Actualizar todos los feeds")

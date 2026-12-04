@@ -57,7 +57,7 @@ data class KansoBackup(
         const val EXTENSION = "kansobackup"
         private const val ENTRY = "kanso-backup.json"
         /** Only user-facing preferences; playback session, caches and migration flags stay out. */
-        val SETTINGS_FILES = listOf("appearance", "automation", "playback_effects")
+        val SETTINGS_FILES = listOf("appearance", "automation", "playback_effects", "playback_options")
 
         fun read(input: InputStream): KansoBackup = ZipInputStream(input).use { zip ->
             generateSequence { zip.nextEntry }.firstOrNull { it.name == ENTRY } ?: throw BackupException("El archivo no es un respaldo de Kanso")
