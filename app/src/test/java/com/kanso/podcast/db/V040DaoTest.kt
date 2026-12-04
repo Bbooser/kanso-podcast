@@ -22,6 +22,19 @@ import java.io.ByteArrayOutputStream
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class V040DaoTest {
+    @Test fun oversizedBackupFailsBeforeChangingLibrary() = runBlocking {
+        seed()
+        val data = ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(data).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("kanso-backup.json"))
+            repeat(17) { zip.write(ByteArray(1024 * 1024)) }
+            zip.closeEntry()
+        }
+        try { KansoBackup.read(ByteArrayInputStream(data.toByteArray())); fail("Oversized backup accepted") }
+        catch (expected: BackupException) { assertTrue(expected.message!!.contains("16 MiB")) }
+        assertEquals(1, dao.podcastList().size)
+        assertEquals(12_000L, dao.episode("2")!!.progressMs)
+    }
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val db = Room.inMemoryDatabaseBuilder(context, KansoDatabase::class.java).allowMainThreadQueries().build()
     private val dao = db.dao()
@@ -57,6 +70,7 @@ class V040DaoTest {
         context.getSharedPreferences("automation", 0).edit().putInt("download_count", 2).putString("auto_queue", "END").putBoolean("wifi_only", false).commit()
         context.getSharedPreferences("appearance", 0).edit().putInt("podcasts_columns", 4).putFloat("x", 1.5f).putLong("y", 7L).commit()
         context.getSharedPreferences("playback_session", 0).edit().putInt("index", 3).commit()
+        context.getSharedPreferences("playback_options", 0).edit().putInt("back_seconds", 15).putBoolean("sleep_fade", true).commit()
     }
 
     @Test fun backupRoundTripThroughZipReplacesEverything() = runBlocking {
@@ -74,6 +88,7 @@ class V040DaoTest {
         dao.deleteAllPodcasts(); dao.deleteAllEpisodes(); dao.deleteAllFolders(); dao.deleteAllPlaylists(); dao.deleteAllBookmarks()
         context.getSharedPreferences("automation", 0).edit().clear().commit()
         manager.restore(read, replace = true)
+        assertEquals(15, context.getSharedPreferences("playback_options", 0).getInt("back_seconds", 0))
         assertEquals(original.podcasts, dao.podcastList())
         assertEquals(setOf("Ciencia", "Vacía"), dao.folderRows().map { it.name }.toSet())
         assertEquals(listOf("1", "2"), dao.pendingFor(listOf("1", "2")).map { it.episodeId }.sorted())

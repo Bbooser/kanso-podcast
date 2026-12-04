@@ -1,4 +1,4 @@
-# Kanso Podcast 0.4.10
+# Kanso Podcast 0.4.13
 Una experiencia de podcast serena: menos mantenimiento, más escucha.
 
 App Android nativa en Kotlin + Jetpack Compose (Material 3), minSdk 26, targetSdk 36.
@@ -41,6 +41,26 @@ Se permite HTTP en claro (vía `res/xml/network_security_config.xml`) solo porqu
 
 ## Compilar
 JDK 17+ (probado con 21) y Android SDK 36: `./gradlew assembleDebug`.
+
+## Novedades 0.4.13
+
+- Reproductor con controles desplazables cuando aumenta la letra o falta altura; filas de controles desplazables en anchos reducidos.
+- Slider con etiqueta y posición legible para TalkBack; etiquetas de pulsación larga distinguen opciones de selección.
+- Cabecera distingue pausa de reproducción y errores de respaldo se anuncian con live region.
+- `versionName 0.4.13`, `versionCode 31`.
+
+## Novedades 0.4.12
+
+- Reintentar y eliminar descargas comparten exclusión mutua con las solicitudes nuevas; repetir un reintento no crea descargas huérfanas.
+- Importación de respaldos limitada a 16 MiB descomprimidos antes de restaurar datos.
+- Diferencia entre un respaldo guardado con fallo de limpieza y un respaldo que no se pudo crear.
+- Pruebas de respaldo/restauración, ajustes de reproducción, reintentos repetidos y archivos excesivos.
+
+## Novedades 0.4.11
+
+- Guarda la sesión cada cinco segundos durante reproducción, además del progreso por episodio.
+- Guarda la sesión activa antes de desmontar Chromecast y respeta ese reproductor al retirar la app de recientes.
+- La restauración no reemplaza una cola que un controlador haya comenzado mientras se cargaba Room.
 
 ## Novedades 0.4.10
 

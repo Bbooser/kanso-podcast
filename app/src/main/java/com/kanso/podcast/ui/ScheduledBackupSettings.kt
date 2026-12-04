@@ -10,6 +10,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
 import com.kanso.podcast.data.ScheduledBackupWorker
 
 @Composable internal fun ScheduledBackupSettings() {
@@ -53,7 +55,7 @@ import com.kanso.podcast.data.ScheduledBackupWorker
         }
         Button(enabled = tree != null, onClick = { ScheduledBackupWorker.now(context); message = "Respaldo solicitado. La fecha se actualizará al terminar." }) { Text("Respaldar ahora") }
         Text(if (last == 0L) "Aún no hay un respaldo automático completado" else "Último respaldo: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(last))}", style = MaterialTheme.typography.bodySmall)
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        error?.let { Text(it, modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error) }
         message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         Text("Para restaurar, usa Restaurar respaldo y elige un archivo .kansobackup de esa carpeta. Solo se rotan los archivos automáticos de Kanso.", style = MaterialTheme.typography.bodySmall)
     }

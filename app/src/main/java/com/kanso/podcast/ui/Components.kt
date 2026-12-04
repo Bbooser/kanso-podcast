@@ -124,7 +124,7 @@ internal fun remainingMs(e: EpisodeEntity): Long { val total = parseDurationMs(e
     }) {
         Row(Modifier.fillMaxWidth().background(if (selected == true) MaterialTheme.colorScheme.secondary.copy(.12f) else MaterialTheme.colorScheme.background)
             .then(if (selected != null) Modifier.toggleable(selected, role = androidx.compose.ui.semantics.Role.Checkbox, onValueChange = { onClick() })
-                  else Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) "Seleccionar" else null))
+                  else Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = if (onLongClick == null) null else if (selected == null) "Opciones del episodio" else "Seleccionar"))
             .padding(vertical = 10.dp).alpha(if (e.listened || e.archived) .5f else 1f), verticalAlignment = Alignment.CenterVertically) {
             if (showArtwork) { Artwork(e.artworkUrl ?: row.podcastArtwork, e.title, 56.dp, RoundedCornerShape(10.dp)); Spacer(Modifier.width(Kanso.itemGap)) }
             Column(Modifier.weight(1f)) {

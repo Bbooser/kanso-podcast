@@ -63,6 +63,13 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 
 @Composable private fun AnimatedTransportButton(icon: ImageVector, label: String, onClick: () -> Unit, size: Dp = 56.dp, filled: Boolean = false) {
     val interaction = remember { MutableInteractionSource() }
@@ -193,7 +200,7 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
     }
     LaunchedEffect(savedNote) { if (savedNote) { kotlinx.coroutines.delay(1_800); savedNote = false } }
     val timer = when { player.sleepEndOfEpisode -> "Fin del episodio"; player.sleepAt > 0 -> "${((player.sleepAt - System.currentTimeMillis()).coerceAtLeast(0) / 60_000) + 1} min"; else -> "Temporizador" }
-    val muted = MaterialTheme.colorScheme.onSurface.copy(.55f)
+    val muted = MaterialTheme.colorScheme.onSurface.copy(.72f)
     val currentChapter = vm.chapters.lastOrNull { it.startMs <= player.position }
     val tabs = PlayerTab.entries.filter { it != PlayerTab.Chapters || vm.chapters.isNotEmpty() }.filter { it != PlayerTab.Transcript || vm.hasTranscript }
     if (tab !in tabs) tab = PlayerTab.Queue
@@ -218,6 +225,7 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
     BoxWithConstraints(Modifier.graphicsLayer { translationY = motion.value }.then(modifier).fillMaxSize().then(swipeModifier).padding(horizontal = Kanso.screenPadding + 8.dp, vertical = Kanso.screenPadding)) {
         val landscape = maxWidth > maxHeight
         val compact = maxHeight < 560.dp
+        val accessibleLayout = LocalDensity.current.fontScale > 1.3f || maxHeight < 430.dp || maxWidth < 320.dp
         val art = currentChapter?.imageUrl ?: player.artwork
         val artwork: @Composable (Modifier) -> Unit = { m ->
             Box(m, contentAlignment = Alignment.Center) {
@@ -229,7 +237,7 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
         val header: @Composable () -> Unit = {
             Box(Modifier.fillMaxWidth()) {
                 IconButton(onClick = onLibrary, Modifier.align(Alignment.CenterStart)) { Icon(Icons.Default.KeyboardArrowDown, "Volver a la biblioteca") }
-                Text(if (player.casting) "EN CHROMECAST" else "REPRODUCIENDO", Modifier.align(Alignment.Center), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                Text(if (player.casting) "CHROMECAST" else if (player.playing) "REPRODUCIENDO" else "EN PAUSA", Modifier.align(Alignment.Center), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                 Row(Modifier.align(Alignment.CenterEnd)) {
                     IconButton(onClick = ::shareEpisode) { Icon(Icons.Default.Share, "Compartir episodio desde el minuto actual") }
                     CastButton(player)
@@ -244,7 +252,7 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
                 if (currentChapter != null) Text(currentChapter.title, Modifier.fillMaxWidth().padding(top = 2.dp), color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(if (compact) 4.dp else Kanso.itemGap))
                 val shown = dragging ?: player.position.toFloat()
-                Slider(value = shown, onValueChange = { dragging = it }, onValueChangeFinished = { dragging?.let { player.controller?.seekTo(it.toLong()) }; dragging = null }, valueRange = 0f..player.duration.coerceAtLeast(1).toFloat())
+                Slider(value = shown.coerceIn(0f, player.duration.coerceAtLeast(1).toFloat()), onValueChange = { dragging = it }, onValueChangeFinished = { dragging?.let { player.controller?.seekTo(it.toLong()) }; dragging = null }, valueRange = 0f..player.duration.coerceAtLeast(1).toFloat(), modifier = Modifier.semantics { contentDescription = "Posición de reproducción"; stateDescription = "${formatTime(shown.toLong())} de ${formatTime(player.duration)}" })
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(formatTime(shown.toLong()), style = MaterialTheme.typography.labelSmall, color = muted)
                     Text("−${formatTime((player.duration - shown.toLong()).coerceAtLeast(0))}", style = MaterialTheme.typography.labelSmall, color = muted)
@@ -260,7 +268,7 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
                 }
                 Spacer(Modifier.height(if (compact) 2.dp else Kanso.itemGap))
                 val play = if (compact) 64.dp else 80.dp
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     AnimatedTransportButton(Icons.Default.SkipPrevious, "Anterior", { val prev = vm.chapters.lastOrNull { it.startMs < player.position - 3_000 }; if (prev != null) player.controller?.seekTo(prev.startMs) else player.controller?.seekToPreviousMediaItem() }, size = 48.dp)
                     AnimatedTransportButton(Icons.Outlined.Replay, "Retroceder ${player.backSeconds} segundos", player::skipBack)
                     AnimatedTransportButton(if (player.playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (player.playing) "Pausar" else "Reproducir", player::toggle, play, filled = true)
@@ -268,7 +276,7 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
                     AnimatedTransportButton(Icons.Default.SkipNext, "Siguiente", { val next = vm.chapters.firstOrNull { it.startMs > player.position + 1_000 }; if (next != null) player.controller?.seekTo(next.startMs) else player.controller?.seekToNextMediaItem() }, size = 48.dp)
                 }
                 Spacer(Modifier.height(if (compact) 0.dp else Kanso.itemGap))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = player::cycleSpeed) { Text("${"%.1f".format(java.util.Locale.US, player.speed).removeSuffix(".0")}×", fontWeight = FontWeight.SemiBold) }
                     IconButton(onClick = { effects = true }) { Icon(Icons.Outlined.Tune, "Efectos de audio", tint = if (player.trimSilence || player.boost > 0) MaterialTheme.colorScheme.secondary else LocalContentColor.current) }
                     Box {
@@ -288,7 +296,10 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
                 if (shareError) Text("No se pudo compartir este episodio.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
             }
         }
-        if (landscape) Column(Modifier.fillMaxSize()) {
+        if (accessibleLayout) Column(Modifier.fillMaxSize()) {
+            header()
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) { controls() }
+        } else if (landscape) Column(Modifier.fillMaxSize()) {
             header()
             Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 artwork(Modifier.weight(.42f).fillMaxHeight().padding(8.dp))

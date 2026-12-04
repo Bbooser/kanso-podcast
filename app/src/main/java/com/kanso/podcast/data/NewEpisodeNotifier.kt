@@ -42,6 +42,8 @@ object NewEpisodeNotifier {
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(open).setAutoCancel(true)
             .build()
-        runCatching { NotificationManagerCompat.from(context).notify(feedUrl.hashCode(), notification) }
+        if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        try { NotificationManagerCompat.from(context).notify(feedUrl.hashCode(), notification) }
+        catch (_: SecurityException) { /* Permission may be revoked between the check and notify. */ }
     }
 }
