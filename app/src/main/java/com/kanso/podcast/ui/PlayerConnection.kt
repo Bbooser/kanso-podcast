@@ -57,6 +57,7 @@ import androidx.media3.session.SessionToken
 import com.kanso.podcast.playback.KansoPlaybackService
 import com.kanso.podcast.widget.KansoWidget
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.MainScope
@@ -64,13 +65,18 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 
 internal data class QueueItem(val id: String, val title: String, val podcast: String, val artwork: String?)
+internal data class ActionFeedback(val message: String, val undo: (() -> Unit)? = null)
 
 internal val SPEEDS = listOf(0.8f, 1f, 1.2f, 1.5f, 1.8f, 2f, 2.5f, 3f)
 
 /** UI-side mirror of the playback session. State lives in the service; this only observes and sends commands. */
 internal class PlayerConnection(private val context: Context) {
     private val repo = KansoRepository.get(context)
-    val scope: CoroutineScope = MainScope()
+    val scope: CoroutineScope = MainScope() + kotlinx.coroutines.CoroutineExceptionHandler { _, failure ->
+        preparing = false
+        error = "No pudimos preparar el episodio. Intenta de nuevo."
+        android.util.Log.e("KansoPlayer", "Playback command failed", failure)
+    }
     var controller: MediaController? = null
     var title by mutableStateOf("")
     var podcast by mutableStateOf("")
@@ -81,6 +87,17 @@ internal class PlayerConnection(private val context: Context) {
     var duration by mutableLongStateOf(0L)
     var openRequest by mutableIntStateOf(0)
     var error by mutableStateOf<String?>(null)
+    var preparing by mutableStateOf(false)
+    var buffering by mutableStateOf(false)
+    var localSource by mutableStateOf(false)
+    private val feedbackChannel = kotlinx.coroutines.channels.Channel<ActionFeedback>(kotlinx.coroutines.channels.Channel.BUFFERED)
+    val feedback = feedbackChannel.receiveAsFlow()
+    fun notifyAction(message: String, undo: (() -> Unit)? = null) { feedbackChannel.trySend(ActionFeedback(message, undo)) }
+    private fun undoInsertion(c: MediaController, id: String) {
+        val index = (0 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId == id } ?: return
+        if (index == c.currentMediaItemIndex && c.playWhenReady) { notifyAction("El episodio ya está reproduciéndose"); return }
+        c.removeMediaItem(index)
+    }
     var speed by mutableFloatStateOf(1f)
     var currentIndex by mutableIntStateOf(0)
     var sleepAt by mutableLongStateOf(0L)
@@ -100,11 +117,13 @@ internal class PlayerConnection(private val context: Context) {
     /** Plays [e] next to the current item without clearing the queue (or jumps to it if already queued). */
     fun play(e: EpisodeEntity, podcastTitle: String, fallbackArtwork: String? = null, startMs: Long? = null) {
         title = e.title; podcast = podcastTitle; artwork = e.artworkUrl ?: fallbackArtwork; episodeId = e.id; openRequest++
+        preparing = true; error = null
         val c = controller ?: run { pending = Triple(e, podcastTitle, fallbackArtwork); return }
         scope.launch {
             val saved = startMs ?: repo.episode(e.id)?.takeIf { !it.listened }?.progressMs ?: 0L
             error = null
             val item = mediaItemFor(e, podcastTitle, fallbackArtwork)
+            localSource = item.localConfiguration?.uri?.scheme == "file"
             val existing = (0 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId == e.id }
             when {
                 existing != null -> { c.replaceMediaItem(existing, item); c.seekTo(existing, saved) }
@@ -112,6 +131,7 @@ internal class PlayerConnection(private val context: Context) {
                 else -> { val target = c.currentMediaItemIndex + 1; c.addMediaItem(target, item); c.seekTo(target, saved) }
             }
             c.prepare(); c.playWhenReady = true
+            preparing = false
             context.getSharedPreferences("now_playing", 0).edit().putString("title", e.title).putString("podcast", podcastTitle).apply()
             launch(Dispatchers.IO) { KansoWidget().updateAll(context) }
         }
@@ -123,10 +143,12 @@ internal class PlayerConnection(private val context: Context) {
             val existing = (0 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId == e.id }
             if (existing != null) {
                 if (existing != c.currentMediaItemIndex) c.replaceMediaItem(existing, item)
+                notifyAction("Este episodio ya está en la cola")
                 return@launch
             }
             c.addMediaItem(item)
             if (c.mediaItemCount == 1) c.prepare()
+            notifyAction("Añadido al final de la cola") { undoInsertion(c, e.id) }
         }
     }
     /** Inserts or moves an episode directly after the current one without interrupting it. */
@@ -137,16 +159,37 @@ internal class PlayerConnection(private val context: Context) {
         val existing = (0 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId == e.id }
         if (existing != null && existing == c.currentMediaItemIndex) return@launch
         val target = com.kanso.podcast.data.nextQueueIndex(c.currentMediaItemIndex, existing, c.mediaItemCount)
+        val anchor = c.currentMediaItem?.mediaId
         if (existing == null) c.addMediaItem(target, item)
         else {
             c.replaceMediaItem(existing, item)
             if (existing != target) c.moveMediaItem(existing, target)
         }
         if (c.mediaItemCount == 1) c.prepare()
+        notifyAction("Se reproducirá después del actual") {
+            if (existing == null) undoInsertion(c, e.id)
+            else if (c.currentMediaItem?.mediaId == anchor) {
+                val now = (0 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId == e.id }
+                if (now != null && existing in 0 until c.mediaItemCount) c.moveMediaItem(now, existing)
+            }
+        }
         }
     }
     /** [displayIndex] is relative to [upNext]. */
-    fun removeQueued(displayIndex: Int) { val c = controller ?: return; val actual = c.currentMediaItemIndex + 1 + displayIndex; if (actual in 0 until c.mediaItemCount) c.removeMediaItem(actual) }
+    fun removeQueued(displayIndex: Int) {
+        val c = controller ?: return
+        val actual = c.currentMediaItemIndex + 1 + displayIndex
+        if (actual !in 0 until c.mediaItemCount) return
+        val item = c.getMediaItemAt(actual)
+        val anchor = c.currentMediaItem?.mediaId
+        c.removeMediaItem(actual)
+        notifyAction("Episodio quitado de la cola") {
+            if ((0 until c.mediaItemCount).none { c.getMediaItemAt(it).mediaId == item.mediaId }) {
+                val at = if (c.currentMediaItem?.mediaId == anchor) actual.coerceAtMost(c.mediaItemCount) else c.mediaItemCount
+                c.addMediaItem(at, item)
+            }
+        }
+    }
     fun playQueued(displayIndex: Int) { val c = controller ?: return; val actual = c.currentMediaItemIndex + 1 + displayIndex; if (actual in 0 until c.mediaItemCount) { c.seekTo(actual, 0); c.play() } }
     /** Replaces the queue with [rows] (e.g. "Reproducir todo" in a playlist). */
     fun playAll(rows: List<EpisodeRow>) {
@@ -183,14 +226,17 @@ internal class PlayerConnection(private val context: Context) {
         val c = controller ?: return
         scope.launch {
             val current = c.currentMediaItem ?: return@launch
+            preparing = true
             val e = repo.episode(current.mediaId)
             val position = c.currentPosition.coerceAtLeast(0)
             val item = e?.let { mediaItemFor(it, podcast, artwork) }
-            if (c.currentMediaItem?.mediaId != current.mediaId) return@launch
+            if (c.currentMediaItem?.mediaId != current.mediaId) { preparing = false; return@launch }
+            localSource = (item ?: current).localConfiguration?.uri?.scheme == "file"
             if (item != null && item.localConfiguration?.uri != current.localConfiguration?.uri) {
                 c.replaceMediaItem(c.currentMediaItemIndex, item); c.seekTo(position)
             }
             error = null; c.prepare(); c.play()
+            preparing = false
         }
     }
     fun seekTo(ms: Long) { controller?.seekTo(ms.coerceAtLeast(0)) }
@@ -202,6 +248,7 @@ internal class PlayerConnection(private val context: Context) {
     fun cycleSpeed() { speed = SPEEDS.firstOrNull { it > speed + 0.01f } ?: SPEEDS.first(); controller?.setPlaybackSpeed(speed) }
     fun setSleepTimer(minutes: Int) { controller?.sendCustomCommand(SessionCommand(KansoPlaybackService.COMMAND_SLEEP_TIMER, Bundle.EMPTY), Bundle().apply { putInt(KansoPlaybackService.ARG_MINUTES, minutes) }) }
     fun readSleepExtras(extras: Bundle) {
+        localSource = extras.getBoolean("local_source", false)
         sleepAt = extras.getLong(KansoPlaybackService.EXTRA_SLEEP_AT, 0L); sleepEndOfEpisode = extras.getBoolean(KansoPlaybackService.EXTRA_SLEEP_END_OF_EPISODE, false)
         trimSilence = extras.getBoolean(KansoPlaybackService.EXTRA_TRIM_SILENCE, false); boost = extras.getInt(KansoPlaybackService.EXTRA_BOOST, 0)
         casting = extras.getBoolean(KansoPlaybackService.EXTRA_CASTING, false)
@@ -211,16 +258,20 @@ internal class PlayerConnection(private val context: Context) {
     fun attach(c: MediaController) {
         controller = c
         fun syncQueue() { currentIndex = c.currentMediaItemIndex.coerceAtLeast(0); queue.clear(); for (i in 0 until c.mediaItemCount) { val item = c.getMediaItemAt(i); queue.add(QueueItem(item.mediaId, item.mediaMetadata.title?.toString().orEmpty(), item.mediaMetadata.artist?.toString().orEmpty(), item.mediaMetadata.artworkUri?.toString())) } }
-        fun syncMetadata() { c.currentMediaItem?.let { item -> title = item.mediaMetadata.title?.toString().orEmpty(); podcast = item.mediaMetadata.artist?.toString().orEmpty(); artwork = item.mediaMetadata.artworkUri?.toString(); episodeId = item.mediaId } }
+        fun syncMetadata() { c.currentMediaItem?.let { item -> title = item.mediaMetadata.title?.toString().orEmpty(); podcast = item.mediaMetadata.artist?.toString().orEmpty(); artwork = item.mediaMetadata.artworkUri?.toString(); episodeId = item.mediaId
+            localSource = item.localConfiguration?.uri?.scheme == "file"
+        } }
         syncQueue(); syncMetadata(); playing = c.isPlaying; speed = c.playbackParameters.speed; readSleepExtras(c.sessionExtras)
+        buffering = c.playbackState == Player.STATE_BUFFERING
         pending?.let { (e, t, a) -> pending = null; play(e, t, a) }
         c.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) { buffering = state == Player.STATE_BUFFERING; if (state == Player.STATE_READY) preparing = false }
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying; context.getSharedPreferences("now_playing", 0).edit().putBoolean("is_playing", isPlaying).apply(); scope.launch(Dispatchers.IO) { KansoWidget().updateAll(context) } }
             override fun onMediaMetadataChanged(metadata: MediaMetadata) { syncMetadata(); syncQueue() }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { syncMetadata(); syncQueue() }
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) { syncQueue() }
             override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) { speed = playbackParameters.speed }
-            override fun onPlayerError(e: PlaybackException) { error = when (e.errorCode) {
+            override fun onPlayerError(e: PlaybackException) { preparing = false; buffering = false; error = when (e.errorCode) {
                 PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "El servidor no ofrece este audio ahora. Reintenta o actualiza los episodios del podcast."
                 PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "El archivo descargado ya no existe. Elimina la descarga y vuelve a descargar el episodio."
                 PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "No hay conexión con el servidor del podcast."

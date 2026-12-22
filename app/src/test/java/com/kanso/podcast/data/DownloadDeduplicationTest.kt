@@ -31,10 +31,13 @@ class DownloadDeduplicationTest {
         file.writeBytes(byteArrayOf(1, 2, 3))
         try {
             shadow.setStatus(DownloadManager.STATUS_RUNNING)
+            assertTrue(EpisodeDownloads.availableEpisodeIds(context, setOf("offline-test")).isEmpty())
             assertEquals(android.net.Uri.parse(remote), EpisodeDownloads.playableUri(context, "offline-test", remote))
             shadow.setStatus(DownloadManager.STATUS_SUCCESSFUL)
+            assertEquals(setOf("offline-test"), EpisodeDownloads.availableEpisodeIds(context, setOf("offline-test", "missing")))
             assertEquals(android.net.Uri.fromFile(file), EpisodeDownloads.playableUri(context, "offline-test", remote))
             file.delete()
+            assertTrue(EpisodeDownloads.availableEpisodeIds(context, setOf("offline-test")).isEmpty())
             assertEquals(android.net.Uri.parse(remote), EpisodeDownloads.playableUri(context, "offline-test", remote))
         } finally { EpisodeDownloads.remove(context, id); file.delete() }
     }

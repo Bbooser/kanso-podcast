@@ -26,10 +26,18 @@ object EpisodeDownloads {
 
     /** Downloaded file for an episode, if any (also finds files saved with a legacy .mp3 name). */
     fun localFile(context: Context, episodeId: String): File? {
-        val dir = context.getExternalFilesDir(Environment.DIRECTORY_PODCASTS) ?: return null
-        val prefix = filePrefix(episodeId)
-        val files = dir.listFiles()?.filter { it.name.startsWith(prefix) && it.length() > 0 } ?: return null
-        if (files.isEmpty()) return null
+        return completedFiles(context).firstOrNull { it.name.startsWith(filePrefix(episodeId)) }
+    }
+
+    fun availableEpisodeIds(context: Context, ids: Set<String>): Set<String> {
+        val names = completedFiles(context).map { it.name.substringBeforeLast('.') }.toSet()
+        return ids.filterTo(mutableSetOf()) { it.hashCode().toString() in names }
+    }
+
+    private fun completedFiles(context: Context): List<File> {
+        val dir = context.getExternalFilesDir(Environment.DIRECTORY_PODCASTS) ?: return emptyList()
+        val files = dir.listFiles()?.filter { it.isFile && it.length() > 0 } ?: return emptyList()
+        if (files.isEmpty()) return emptyList()
         // DownloadManager creates the destination before it has finished writing audio.
         // Preserve legacy completed files, but never play known pending/failed downloads.
         val incomplete = runCatching {
@@ -46,10 +54,10 @@ object EpisodeDownloads {
                     }
                 }
             }
-        }.getOrElse { return null }
+        }.getOrElse { return emptyList() }
         // Only our podcast directory is searched; compare destination names to avoid
         // storage-path aliases (and platform-specific separators in JVM tests).
-        return files.firstOrNull { it.name !in incomplete }
+        return files.filter { it.name !in incomplete }
     }
 
     fun playableUri(context: Context, episodeId: String, audioUrl: String): Uri =

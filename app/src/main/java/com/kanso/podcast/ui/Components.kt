@@ -157,6 +157,7 @@ internal fun remainingMs(e: EpisodeEntity): Long { val total = parseDurationMs(e
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun EpisodeSheet(row: EpisodeRow, player: PlayerConnection, downloaded: Boolean, onDismiss: () -> Unit, onOpenPodcast: ((PodcastSearchResult) -> Unit)?) {
     val e = row.episode; val actions = rememberEpisodeActions(); val title = row.podcastTitle.orEmpty()
+    val archiveRepo = rememberEpisodeRepository()
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = Kanso.screenPadding, end = Kanso.screenPadding, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
@@ -187,7 +188,15 @@ internal fun remainingMs(e: EpisodeEntity): Long { val total = parseDurationMs(e
                     SheetAction(if (e.favorite) Icons.Default.Star else Icons.Outlined.StarBorder, if (e.favorite) "Destacado" else "Destacar", e.favorite) { actions.toggleFavorite(e) }
                     SheetAction(if (e.listened) Icons.Default.CheckCircle else Icons.Outlined.CheckCircle, if (e.listened) "Escuchado" else "Marcar", e.listened) { actions.toggleListened(e) }
                     SheetAction(if (downloaded) Icons.Default.OfflinePin else Icons.Outlined.Download, if (downloaded) "Descargado" else "Descargar", downloaded) { if (!downloaded) actions.download(e, title) }
-                    SheetAction(if (e.archived) Icons.Outlined.Unarchive else Icons.Outlined.Archive, if (e.archived) "Restaurar" else "Archivar", e.archived) { actions.toggleArchived(e) }
+                    SheetAction(if (e.archived) Icons.Outlined.Unarchive else Icons.Outlined.Archive, if (e.archived) "Restaurar" else "Archivar", e.archived) {
+                        player.scope.launch {
+                            archiveRepo.setArchived(e.id, !e.archived)
+                            player.notifyAction(if (e.archived) "Episodio restaurado" else "Episodio archivado") {
+                                player.scope.launch { archiveRepo.setArchived(e.id, e.archived) }
+                            }
+                        }
+                        onDismiss()
+                    }
                 }
             }
             if (onOpenPodcast != null) item {
@@ -232,6 +241,7 @@ internal class EpisodeActions(private val context: Context, private val scope: k
 }
 
 @Composable internal fun rememberEpisodeActions(): EpisodeActions { val context = LocalContext.current; val scope = rememberCoroutineScope(); return remember { EpisodeActions(context.applicationContext, scope) } }
+@Composable private fun rememberEpisodeRepository(): KansoRepository { val context = LocalContext.current; return remember { KansoRepository.get(context.applicationContext) } }
 
 /** Parses RSS itunes:duration ("HH:MM:SS", "MM:SS" or seconds) into milliseconds; 0 if unknown. */
 internal fun parseDurationMs(value: String): Long {

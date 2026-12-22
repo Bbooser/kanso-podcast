@@ -20,6 +20,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.withContext
 
 /** Single source of truth for library, episodes, queue and downloads, backed by Room. */
@@ -97,7 +101,15 @@ class KansoRepository private constructor(context: Context) {
     val newEpisodes: Flow<List<EpisodeRow>> = gated { dao.newEpisodes() }
     val favorites: Flow<List<EpisodeRow>> = gated { dao.favorites() }
     val archived: Flow<List<EpisodeRow>> = gated { dao.archived() }
-    val downloadedIds: Flow<Set<String>> = gated { dao.downloadedIds() }.map { it.toSet() }
+    // Room records requests, not completion. Recheck the actual files while screens
+    // subscribe, on IO, and share one poll across all consumers.
+    val downloadedIds: Flow<Set<String>> = flow {
+        ready.await()
+        while (true) {
+            emit(EpisodeDownloads.availableEpisodeIds(app, dao.downloadRows().map { it.download.episodeId }.toSet()))
+            kotlinx.coroutines.delay(3_000)
+        }
+    }.flowOn(Dispatchers.IO).distinctUntilChanged().shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 1)
     suspend fun episode(id: String) = io { dao.episode(id) }
     suspend fun episodeRow(id: String) = io { dao.episodeRow(id) }
     suspend fun episodeList(feedUrl: String) = io { dao.episodeListFor(feedUrl) }

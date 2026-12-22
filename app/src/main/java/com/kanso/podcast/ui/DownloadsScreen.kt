@@ -46,7 +46,7 @@ import kotlinx.coroutines.launch
 import android.app.DownloadManager
 import kotlinx.coroutines.delay
 
-private data class LocalDownload(val id: Long, val title: String, val status: Int, val uri: String?, val source: String?, val downloaded: Long, val total: Long, val reason: Int)
+private data class LocalDownload(val id: Long, val title: String, val status: Int, val uri: String?, val source: String?, val downloaded: Long, val total: Long, val reason: Int, val available: Boolean)
 
 private enum class DownloadFilter(val label: String) { All("Todas"), Ready("Listas"), Active("En proceso"), Failed("Fallidas") }
 
@@ -67,12 +67,13 @@ private enum class DownloadFilter(val label: String) { All("Todas"), Ready("List
             }.onFailure { message = "No pudimos abrir la descarga. Intenta descargar el episodio de nuevo." }
         }
     }
-    var downloads by remember { mutableStateOf(queryDownloads(context)) }
+    var downloads by remember { mutableStateOf(emptyList<LocalDownload>()) }
+    var loading by remember { mutableStateOf(true) }
     var filter by rememberSaveable { mutableStateOf(DownloadFilter.All) }
     val visible = downloads.filter { d -> when (filter) {
         DownloadFilter.All -> true
-        DownloadFilter.Ready -> d.status == DownloadManager.STATUS_SUCCESSFUL
-        DownloadFilter.Failed -> d.status == DownloadManager.STATUS_FAILED
+        DownloadFilter.Ready -> d.available
+        DownloadFilter.Failed -> d.status == DownloadManager.STATUS_FAILED || (d.status == DownloadManager.STATUS_SUCCESSFUL && !d.available)
         DownloadFilter.Active -> d.status in listOf(DownloadManager.STATUS_PENDING, DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PAUSED)
     } }
     var pendingRemoval by remember { mutableStateOf<LocalDownload?>(null) }
@@ -87,18 +88,19 @@ private enum class DownloadFilter(val label: String) { All("Todas"), Ready("List
             dismissButton = { TextButton(onClick = { pendingRemoval = null }) { Text("Conservar") } })
     }
     // Light polling while something is in flight, so progress moves without a manual refresh.
-    LaunchedEffect(Unit) { while (true) { downloads = queryDownloads(context); delay(if (downloads.any { it.status == DownloadManager.STATUS_RUNNING || it.status == DownloadManager.STATUS_PENDING }) 1_500 else 5_000) } }
+    LaunchedEffect(Unit) { while (true) { downloads = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { queryDownloads(context) }; loading = false; delay(if (downloads.any { it.status == DownloadManager.STATUS_RUNNING || it.status == DownloadManager.STATUS_PENDING }) 1_500 else 3_000) } }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(Kanso.screenPadding), verticalArrangement = Arrangement.spacedBy(Kanso.itemGap)) {
         item { ScreenHeader("Descargas", "Tus episodios, listos sin conexión.", onBack = onBack) { IconButton(onClick = { downloads = queryDownloads(context) }) { Icon(Icons.Outlined.Refresh, "Actualizar") } } }
         item { LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(DownloadFilter.entries) { choice -> FilterChip(selected = filter == choice, onClick = { filter = choice }, label = { Text(choice.label) }) }
         } }
-        item { Text("${visible.size} episodios · ${downloads.count { it.status == DownloadManager.STATUS_SUCCESSFUL }} listos sin conexión", style = MaterialTheme.typography.bodySmall) }
+        item { Text("${visible.size} episodios · ${downloads.count { it.available }} listos sin conexión", style = MaterialTheme.typography.bodySmall) }
+        if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         message?.let { text -> item { Text(text, color = MaterialTheme.colorScheme.secondary) } }
-        if (downloads.isEmpty()) item { EmptyState(Icons.Outlined.DownloadForOffline, "Sin descargas", "Descarga episodios desde un podcast o activa las descargas automáticas en Perfil.") }
+        if (!loading && downloads.isEmpty()) item { EmptyState(Icons.Outlined.DownloadForOffline, "Sin descargas", "Descarga episodios desde un podcast o activa las descargas automáticas en Perfil.") }
         if (downloads.isNotEmpty() && visible.isEmpty()) item { EmptyState(Icons.Outlined.FilterList, "Sin episodios en este filtro", "Elige Todas para ver el resto de tus descargas.") }
         items(visible, key = { it.id }) { d ->
-            Row(Modifier.fillMaxWidth().clip(Kanso.card).background(MaterialTheme.colorScheme.surfaceVariant).clickable(enabled = d.status == DownloadManager.STATUS_SUCCESSFUL, onClickLabel = "Reproducir ${d.title}") { useDownload(d, false) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clip(Kanso.card).background(MaterialTheme.colorScheme.surfaceVariant).clickable(enabled = d.available, onClickLabel = "Reproducir ${d.title}") { useDownload(d, false) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (d.status == DownloadManager.STATUS_SUCCESSFUL) Icons.Default.OfflinePin else if (d.status == DownloadManager.STATUS_FAILED) Icons.Outlined.ErrorOutline else Icons.Outlined.Downloading, null, tint = MaterialTheme.colorScheme.secondary)
                 Spacer(Modifier.width(Kanso.itemGap))
                 Column(Modifier.weight(1f)) {
@@ -106,8 +108,8 @@ private enum class DownloadFilter(val label: String) { All("Todas"), Ready("List
                     Text(downloadStatus(d), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(.55f))
                     if (d.status == DownloadManager.STATUS_RUNNING && d.total > 0) LinearProgressIndicator(progress = { d.downloaded.toFloat() / d.total }, Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(2.dp)), color = MaterialTheme.colorScheme.secondary)
                 }
-                if (d.status == DownloadManager.STATUS_SUCCESSFUL) IconButton(onClick = { useDownload(d, true) }) { Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, "Añadir ${d.title} a la cola") }
-                if (d.status == DownloadManager.STATUS_FAILED && d.source != null) IconButton(onClick = { scope.launch {
+                if (d.available) IconButton(onClick = { useDownload(d, true) }) { Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, "Añadir ${d.title} a la cola") }
+                if ((d.status == DownloadManager.STATUS_FAILED || (d.status == DownloadManager.STATUS_SUCCESSFUL && !d.available)) && d.source != null) IconButton(onClick = { scope.launch {
                     runCatching { EpisodeDownloads.retry(context, d.id, d.source, d.title) }
                         .onSuccess { message = "Descarga solicitada de nuevo" }
                         .onFailure { message = "No se pudo reintentar. Comprueba la conexión y el espacio disponible." }
@@ -128,12 +130,18 @@ private fun queryDownloads(context: Context): List<LocalDownload> = runCatching 
         val uri = cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI); val source = cursor.getColumnIndex(DownloadManager.COLUMN_URI)
         val bytes = cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR); val total = cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
         val reason = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)
-        while (cursor.moveToNext()) add(LocalDownload(cursor.getLong(id), cursor.getString(title) ?: "Episodio", cursor.getInt(status), cursor.getString(uri), cursor.getString(source), cursor.getLong(bytes), cursor.getLong(total), cursor.getInt(reason)))
+        while (cursor.moveToNext()) {
+            val localUri = cursor.getString(uri)
+            val ready = cursor.getInt(status) == DownloadManager.STATUS_SUCCESSFUL && localUri?.let { value ->
+                android.net.Uri.parse(value).takeIf { it.scheme == "file" }?.path?.let { java.io.File(it).let { file -> file.isFile && file.length() > 0 } }
+            } == true
+            add(LocalDownload(cursor.getLong(id), cursor.getString(title) ?: "Episodio", cursor.getInt(status), localUri, cursor.getString(source), cursor.getLong(bytes), cursor.getLong(total), cursor.getInt(reason), ready))
+        }
     } }
 }.getOrDefault(emptyList())
 
 private fun downloadStatus(item: LocalDownload) = when (item.status) {
-    DownloadManager.STATUS_SUCCESSFUL -> "Disponible sin conexión"
+    DownloadManager.STATUS_SUCCESSFUL -> if (item.available) "Disponible sin conexión" else "Archivo local no disponible · reintenta"
     DownloadManager.STATUS_FAILED -> when (item.reason) {
         DownloadManager.ERROR_INSUFFICIENT_SPACE -> "Sin espacio · libera almacenamiento y reintenta"
         DownloadManager.ERROR_DEVICE_NOT_FOUND -> "Almacenamiento no disponible"

@@ -167,6 +167,7 @@ class KansoPlaybackService : MediaLibraryService() {
     private val listener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
                 if (!restored) return
+                publishExtras()
                 persistSession()
                 if (events.contains(Player.EVENT_TIMELINE_CHANGED)) persistQueue()
             }
@@ -301,6 +302,7 @@ class KansoPlaybackService : MediaLibraryService() {
             putLong(EXTRA_SLEEP_AT, sleepAt); putBoolean(EXTRA_SLEEP_END_OF_EPISODE, player.pauseAtEndOfMediaItems)
             putBoolean(EXTRA_TRIM_SILENCE, prefs.getBoolean("trim_silence", false)); putInt(EXTRA_BOOST, prefs.getInt("boost", 0))
             putBoolean(EXTRA_CASTING, session.player !== player)
+            putBoolean("local_source", active.currentMediaItem?.localConfiguration?.uri?.scheme == "file")
         })
     }
     private fun clearSleepTimer() = setSleepTimer(0)

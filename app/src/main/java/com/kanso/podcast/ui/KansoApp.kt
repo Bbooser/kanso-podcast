@@ -72,6 +72,13 @@ private sealed interface Overlay {
     val stack = remember { mutableStateListOf<Overlay>() }
     var showPlayer by rememberSaveable { mutableStateOf(false) }
     val player = rememberPlayerConnection()
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(player) {
+        player.feedback.collect { action ->
+            val result = snackbar.showSnackbar(action.message, actionLabel = if (action.undo != null) "Deshacer" else null, withDismissAction = true, duration = SnackbarDuration.Short)
+            if (result == SnackbarResult.ActionPerformed) action.undo?.invoke()
+        }
+    }
     val importer: ImportViewModel = viewModel()
     val incoming by IncomingImports.pending.collectAsStateWithLifecycle()
     LaunchedEffect(incoming) { incoming?.let { importer.import(it); IncomingImports.pending.value = null } }
@@ -86,6 +93,7 @@ private sealed interface Overlay {
     }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (!showPlayer) Column(Modifier.background(MaterialTheme.colorScheme.background)) {
                 if (player.title.isNotBlank()) MiniPlayer(player, onExpand = { showPlayer = true }, onQueue = { go(Section.UpNext) })

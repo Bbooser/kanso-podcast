@@ -95,7 +95,7 @@ import androidx.compose.ui.semantics.stateDescription
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(player.title, color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(player.podcast, color = MaterialTheme.colorScheme.onPrimary.copy(.65f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (player.preparing || player.buffering) "Preparando audio…" else player.podcast, color = MaterialTheme.colorScheme.onPrimary.copy(.65f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Box(Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onPrimary).clickable(onClickLabel = if (player.playing) "Pausar" else "Reproducir", onClick = player::toggle), contentAlignment = Alignment.Center) {
                     Icon(if (player.playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (player.playing) "Pausar" else "Reproducir", tint = MaterialTheme.colorScheme.primary)
@@ -246,6 +246,10 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
         }
         val controls: @Composable () -> Unit = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                playbackStatus(player.preparing, player.buffering, player.localSource, player.casting)?.let { status ->
+                    Text(status, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.labelMedium)
+                    if (player.preparing || player.buffering) LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
                 Text(player.title, style = (if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall).copy(fontFamily = MaterialTheme.typography.headlineMedium.fontFamily), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(4.dp))
                 Text(player.podcast, Modifier.fillMaxWidth(), color = muted, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
