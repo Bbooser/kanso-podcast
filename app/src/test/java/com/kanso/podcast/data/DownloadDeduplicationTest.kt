@@ -19,6 +19,25 @@ import org.robolectric.shadows.ShadowDownloadManager.ShadowRequest
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class DownloadDeduplicationTest {
+    @Test fun playbackSwitchesToCompletedFileAndRejectsPartialAudio() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val remote = "https://example.com/offline.mp3"
+        val id = EpisodeDownloads.enqueue(context, "offline-test", remote, "Offline", null)
+        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val request = Shadows.shadowOf(manager).getRequest(id)
+        val shadow = Shadow.extract<ShadowRequest>(request)
+        val file = java.io.File(shadow.destination.path!!)
+        file.parentFile!!.mkdirs()
+        file.writeBytes(byteArrayOf(1, 2, 3))
+        try {
+            shadow.setStatus(DownloadManager.STATUS_RUNNING)
+            assertEquals(android.net.Uri.parse(remote), EpisodeDownloads.playableUri(context, "offline-test", remote))
+            shadow.setStatus(DownloadManager.STATUS_SUCCESSFUL)
+            assertEquals(android.net.Uri.fromFile(file), EpisodeDownloads.playableUri(context, "offline-test", remote))
+            file.delete()
+            assertEquals(android.net.Uri.parse(remote), EpisodeDownloads.playableUri(context, "offline-test", remote))
+        } finally { EpisodeDownloads.remove(context, id); file.delete() }
+    }
     @Test fun repeatedRetryDoesNotCreateOrphanDownloads() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val id = EpisodeDownloads.enqueue(context, "retry-test", "https://example.com/retry.mp3", "Retry", null)

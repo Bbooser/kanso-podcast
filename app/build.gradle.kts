@@ -13,8 +13,8 @@ android {
         applicationId = "com.kanso.podcast"
         minSdk = 26
         targetSdk = 36
-        versionCode = 31
-        versionName = "0.4.13"
+        versionCode = 32
+        versionName = "0.4.14"
     }
 
     buildFeatures { compose = true; buildConfig = true }

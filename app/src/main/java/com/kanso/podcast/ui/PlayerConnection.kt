@@ -58,6 +58,7 @@ import com.kanso.podcast.playback.KansoPlaybackService
 import com.kanso.podcast.widget.KansoWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -91,8 +92,10 @@ internal class PlayerConnection(private val context: Context) {
     val upNext: List<QueueItem> get() = queue.drop(currentIndex + 1)
     private var pending: Triple<EpisodeEntity, String, String?>? = null
 
-    private fun mediaItemFor(e: EpisodeEntity, podcastTitle: String, fallbackArtwork: String?) = MediaItem.Builder().setMediaId(e.id).setUri(EpisodeDownloads.playableUri(context, e.id, e.audioUrl))
-        .setMediaMetadata(MediaMetadata.Builder().setTitle(e.title).setArtist(podcastTitle).setArtworkUri((e.artworkUrl ?: fallbackArtwork)?.let(Uri::parse)).build()).build()
+    private suspend fun mediaItemFor(e: EpisodeEntity, podcastTitle: String, fallbackArtwork: String?) = withContext(Dispatchers.IO) {
+        MediaItem.Builder().setMediaId(e.id).setUri(if (casting) Uri.parse(e.audioUrl) else EpisodeDownloads.playableUri(context, e.id, e.audioUrl))
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(e.title).setArtist(podcastTitle).setArtworkUri((e.artworkUrl ?: fallbackArtwork)?.let(Uri::parse)).build()).build()
+    }
 
     /** Plays [e] next to the current item without clearing the queue (or jumps to it if already queued). */
     fun play(e: EpisodeEntity, podcastTitle: String, fallbackArtwork: String? = null, startMs: Long? = null) {
@@ -101,10 +104,10 @@ internal class PlayerConnection(private val context: Context) {
         scope.launch {
             val saved = startMs ?: repo.episode(e.id)?.takeIf { !it.listened }?.progressMs ?: 0L
             error = null
-            val existing = (0 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId == e.id }
             val item = mediaItemFor(e, podcastTitle, fallbackArtwork)
+            val existing = (0 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId == e.id }
             when {
-                existing != null -> c.seekTo(existing, saved)
+                existing != null -> { c.replaceMediaItem(existing, item); c.seekTo(existing, saved) }
                 c.mediaItemCount == 0 -> c.setMediaItem(item, saved)
                 else -> { val target = c.currentMediaItemIndex + 1; c.addMediaItem(target, item); c.seekTo(target, saved) }
             }
@@ -115,19 +118,32 @@ internal class PlayerConnection(private val context: Context) {
     }
     fun enqueue(e: EpisodeEntity, podcastTitle: String, fallbackArtwork: String? = null) {
         val c = controller ?: return
-        if ((0 until c.mediaItemCount).any { c.getMediaItemAt(it).mediaId == e.id }) return
-        c.addMediaItem(mediaItemFor(e, podcastTitle, fallbackArtwork))
-        if (c.mediaItemCount == 1) c.prepare()
+        scope.launch {
+            val item = mediaItemFor(e, podcastTitle, fallbackArtwork)
+            val existing = (0 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId == e.id }
+            if (existing != null) {
+                if (existing != c.currentMediaItemIndex) c.replaceMediaItem(existing, item)
+                return@launch
+            }
+            c.addMediaItem(item)
+            if (c.mediaItemCount == 1) c.prepare()
+        }
     }
     /** Inserts or moves an episode directly after the current one without interrupting it. */
     fun enqueueNext(e: EpisodeEntity, podcastTitle: String, fallbackArtwork: String? = null) {
         val c = controller ?: return
+        scope.launch {
+        val item = mediaItemFor(e, podcastTitle, fallbackArtwork)
         val existing = (0 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId == e.id }
-        if (existing != null && existing == c.currentMediaItemIndex) return
+        if (existing != null && existing == c.currentMediaItemIndex) return@launch
         val target = com.kanso.podcast.data.nextQueueIndex(c.currentMediaItemIndex, existing, c.mediaItemCount)
-        if (existing == null) c.addMediaItem(target, mediaItemFor(e, podcastTitle, fallbackArtwork))
-        else if (existing != target) c.moveMediaItem(existing, target)
+        if (existing == null) c.addMediaItem(target, item)
+        else {
+            c.replaceMediaItem(existing, item)
+            if (existing != target) c.moveMediaItem(existing, target)
+        }
         if (c.mediaItemCount == 1) c.prepare()
+        }
     }
     /** [displayIndex] is relative to [upNext]. */
     fun removeQueued(displayIndex: Int) { val c = controller ?: return; val actual = c.currentMediaItemIndex + 1 + displayIndex; if (actual in 0 until c.mediaItemCount) c.removeMediaItem(actual) }
@@ -136,10 +152,12 @@ internal class PlayerConnection(private val context: Context) {
     fun playAll(rows: List<EpisodeRow>) {
         val c = controller ?: return
         if (rows.isEmpty()) return
+        scope.launch {
         val items = rows.map { mediaItemFor(it.episode, it.podcastTitle.orEmpty(), it.podcastArtwork) }
         val first = rows.first().episode
         c.setMediaItems(items, 0, if (first.listened) 0 else first.progressMs); c.prepare(); c.playWhenReady = true
         openRequest++
+        }
     }
     /** Reorders within [upNext]. */
     fun move(fromDisplay: Int, toDisplay: Int) {
@@ -160,7 +178,21 @@ internal class PlayerConnection(private val context: Context) {
         val pos = controller?.currentPosition ?: position
         scope.launch { repo.addBookmark(id, pos, "Marcador en ${formatTime(pos)}") }
     }
-    fun toggle() { controller?.let { if (it.isPlaying) it.pause() else it.play() } }
+    fun toggle() { controller?.let { if (it.isPlaying) it.pause() else resumeWithFreshSource() } }
+    private fun resumeWithFreshSource() {
+        val c = controller ?: return
+        scope.launch {
+            val current = c.currentMediaItem ?: return@launch
+            val e = repo.episode(current.mediaId)
+            val position = c.currentPosition.coerceAtLeast(0)
+            val item = e?.let { mediaItemFor(it, podcast, artwork) }
+            if (c.currentMediaItem?.mediaId != current.mediaId) return@launch
+            if (item != null && item.localConfiguration?.uri != current.localConfiguration?.uri) {
+                c.replaceMediaItem(c.currentMediaItemIndex, item); c.seekTo(position)
+            }
+            error = null; c.prepare(); c.play()
+        }
+    }
     fun seekTo(ms: Long) { controller?.seekTo(ms.coerceAtLeast(0)) }
     fun seekBy(delta: Long) { controller?.let { it.seekTo((it.currentPosition + delta).coerceAtLeast(0)) } }
     val backSeconds get() = context.getSharedPreferences("playback_options", 0).getInt("back_seconds", 30).takeIf { it in listOf(10, 15, 30, 60) } ?: 30
@@ -174,7 +206,7 @@ internal class PlayerConnection(private val context: Context) {
         trimSilence = extras.getBoolean(KansoPlaybackService.EXTRA_TRIM_SILENCE, false); boost = extras.getInt(KansoPlaybackService.EXTRA_BOOST, 0)
         casting = extras.getBoolean(KansoPlaybackService.EXTRA_CASTING, false)
     }
-    fun retry() { error = null; controller?.prepare(); controller?.playWhenReady = true }
+    fun retry() { resumeWithFreshSource() }
 
     fun attach(c: MediaController) {
         controller = c

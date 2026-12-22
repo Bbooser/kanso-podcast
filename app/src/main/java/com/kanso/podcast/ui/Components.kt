@@ -117,12 +117,15 @@ internal fun remainingMs(e: EpisodeEntity): Long { val total = parseDurationMs(e
 @Composable internal fun EpisodeListRow(row: EpisodeRow, current: Boolean, playing: Boolean, downloaded: Boolean, onPlay: () -> Unit, onQueue: () -> Unit, onClick: () -> Unit, showArtwork: Boolean = true, onLongClick: (() -> Unit)? = null, selected: Boolean? = null) {
     val e = row.episode
     val state = rememberSwipeToDismissBoxState(confirmValueChange = { value -> if (value == SwipeToDismissBoxValue.StartToEnd && selected == null) onQueue(); false })
-    SwipeToDismissBox(state, enableDismissFromEndToStart = false, backgroundContent = {
+    LaunchedEffect(selected != null) { state.snapTo(SwipeToDismissBoxValue.Settled) }
+    SwipeToDismissBox(state, enableDismissFromStartToEnd = selected == null, enableDismissFromEndToStart = false, backgroundContent = {
+        if (selected == null) {
         Row(Modifier.fillMaxSize().clip(Kanso.art).background(MaterialTheme.colorScheme.secondary.copy(.85f)).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, null, tint = Color.White); Spacer(Modifier.width(8.dp)); Text("A continuación", color = Color.White, fontWeight = FontWeight.SemiBold)
         }
+        }
     }) {
-        Row(Modifier.fillMaxWidth().background(if (selected == true) MaterialTheme.colorScheme.secondary.copy(.12f) else MaterialTheme.colorScheme.background)
+        Row(Modifier.fillMaxWidth().background(if (selected == true) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.background)
             .then(if (selected != null) Modifier.toggleable(selected, role = androidx.compose.ui.semantics.Role.Checkbox, onValueChange = { onClick() })
                   else Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = if (onLongClick == null) null else if (selected == null) "Opciones del episodio" else "Seleccionar"))
             .padding(vertical = 10.dp).alpha(if (e.listened || e.archived) .5f else 1f), verticalAlignment = Alignment.CenterVertically) {
@@ -168,15 +171,15 @@ internal fun remainingMs(e: EpisodeEntity): Long { val total = parseDurationMs(e
                 }
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(onClick = { player.play(e, title, row.podcastArtwork); onDismiss() }, Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) { Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(if (e.progressMs > 0 && !e.listened) "Continuar" else "Reproducir") }
-                    FilledTonalButton(onClick = { player.enqueue(e, title, row.podcastArtwork); onDismiss() }, Modifier.weight(1f)) { Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, null); Spacer(Modifier.width(6.dp)); Text("A la cola") }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { player.play(e, title, row.podcastArtwork); onDismiss() }, Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) { Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(if (e.progressMs > 0 && !e.listened) "Continuar ahora" else "Reproducir ahora") }
+                    FilledTonalButton(onClick = { player.enqueue(e, title, row.podcastArtwork); onDismiss() }, Modifier.fillMaxWidth(), enabled = player.controller != null) { Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, null); Spacer(Modifier.width(6.dp)); Text("Agregar al final de la cola") }
                 }
             }
             item {
                 OutlinedButton(onClick = { player.enqueueNext(e, title, row.podcastArtwork); onDismiss() },
                     enabled = player.controller != null && player.episodeId != e.id, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.AutoMirrored.Outlined.PlaylistPlay, null); Spacer(Modifier.width(8.dp)); Text("Reproducir después")
+                    Icon(Icons.AutoMirrored.Outlined.PlaylistPlay, null); Spacer(Modifier.width(8.dp)); Text("Reproducir siguiente")
                 }
             }
             item {

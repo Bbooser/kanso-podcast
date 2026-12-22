@@ -40,12 +40,16 @@ object EpisodeDownloads {
                 buildSet<String> {
                     while (cursor.moveToNext()) {
                         if (cursor.getInt(status) != DownloadManager.STATUS_SUCCESSFUL)
-                            cursor.getString(uri)?.let { value -> Uri.parse(value).path?.let { add(it) } }
+                            cursor.getString(uri)?.let { value ->
+                                Uri.parse(value).path?.replace('\\', '/')?.substringAfterLast('/')?.let { add(it) }
+                            }
                     }
                 }
             }
         }.getOrElse { return null }
-        return files.firstOrNull { it.absolutePath !in incomplete }
+        // Only our podcast directory is searched; compare destination names to avoid
+        // storage-path aliases (and platform-specific separators in JVM tests).
+        return files.firstOrNull { it.name !in incomplete }
     }
 
     fun playableUri(context: Context, episodeId: String, audioUrl: String): Uri =

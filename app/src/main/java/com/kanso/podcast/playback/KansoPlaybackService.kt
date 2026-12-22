@@ -33,6 +33,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import android.media.audiofx.LoudnessEnhancer
 import androidx.media3.cast.CastPlayer
 import androidx.media3.cast.SessionAvailabilityListener
@@ -326,7 +327,8 @@ class KansoPlaybackService : MediaLibraryService() {
             val entries = repo.queue()
             if (entries.isNotEmpty() && player.mediaItemCount == 0) {
                 val items = entries.map { e ->
-                    val uri = if (e.uri.startsWith("file:") && EpisodeDownloads.localFile(this, e.episodeId) == null) repo.episode(e.episodeId)?.audioUrl ?: e.uri else e.uri
+                    val remote = repo.episode(e.episodeId)?.audioUrl ?: e.uri
+                    val uri = withContext(Dispatchers.IO) { EpisodeDownloads.playableUri(this@KansoPlaybackService, e.episodeId, remote) }
                     MediaItem.Builder().setMediaId(e.episodeId).setUri(uri)
                         .setMediaMetadata(MediaMetadata.Builder().setTitle(e.title).setArtist(e.artist).setArtworkUri(e.artworkUrl?.let(Uri::parse)).build()).build()
                 }
