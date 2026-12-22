@@ -152,6 +152,28 @@ internal class PlayerConnection(private val context: Context) {
         }
     }
     /** Inserts or moves an episode directly after the current one without interrupting it. */
+    fun enqueueBatch(rows: List<EpisodeRow>, next: Boolean) {
+        val c = controller ?: return
+        scope.launch {
+            val items = rows.distinctBy { it.episode.id }.map { mediaItemFor(it.episode, it.podcastTitle.orEmpty(), it.podcastArtwork) }
+            var placed = 0
+            for (item in items) {
+                val existing = (0 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId == item.mediaId }
+                if (existing == c.currentMediaItemIndex) continue
+                if (!next) {
+                    if (existing == null) { c.addMediaItem(item); placed++ }
+                } else {
+                    val target = com.kanso.podcast.data.nextQueueIndex(c.currentMediaItemIndex, existing, c.mediaItemCount) + placed
+                    if (existing == null) c.addMediaItem(target.coerceAtMost(c.mediaItemCount), item)
+                    else { c.replaceMediaItem(existing, item); c.moveMediaItem(existing, target.coerceAtMost(c.mediaItemCount - 1)) }
+                    placed++
+                }
+            }
+            if (c.mediaItemCount > 0 && c.playbackState == Player.STATE_IDLE) c.prepare()
+            notifyAction(if (next) "$placed episodios colocados a continuación" else "$placed episodios nuevos añadidos al final")
+        }
+    }
+
     fun enqueueNext(e: EpisodeEntity, podcastTitle: String, fallbackArtwork: String? = null) {
         val c = controller ?: return
         scope.launch {

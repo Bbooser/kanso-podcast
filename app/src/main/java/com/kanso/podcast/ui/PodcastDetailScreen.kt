@@ -88,6 +88,8 @@ internal class PodcastViewModel(app: android.app.Application) : AndroidViewModel
     val context = LocalContext.current
     var settings by remember { mutableStateOf(false) }
     var showArchived by rememberSaveable(podcast.feedUrl) { mutableStateOf(false) }
+    var onlyDownloads by rememberSaveable(podcast.feedUrl) { mutableStateOf(false) }
+    var batchMenu by remember { mutableStateOf(false) }
     var selection by remember { mutableStateOf<Set<String>?>(null) }
     androidx.activity.compose.BackHandler(enabled = selection != null || showArchived) { if (selection != null) selection = null else showArchived = false }
     var selected by remember { mutableStateOf<String?>(null) }
@@ -97,7 +99,8 @@ internal class PodcastViewModel(app: android.app.Application) : AndroidViewModel
     } }
     val sorted = if (subscription?.episodeSort == "OLDEST") episodes.reversed() else episodes
     val archivedCount = detailEpisodes(episodes, archivedView = true).size
-    val visible = detailEpisodes(sorted, showArchived)
+    val visible = detailEpisodes(sorted, showArchived).filter { !onlyDownloads || it.id in downloaded }
+    LaunchedEffect(onlyDownloads) { selection = null }
     LaunchedEffect(showArchived) { selection = null }
     val sel = selection
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(Kanso.screenPadding), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -106,9 +109,26 @@ internal class PodcastViewModel(app: android.app.Application) : AndroidViewModel
                 IconButton(onClick = { selection = null }) { Icon(Icons.Default.Close, "Salir de la selección") }
                 Text("${sel.size} seleccionados", Modifier.weight(1f), fontWeight = FontWeight.Medium)
                 TextButton(onClick = { selection = if (sel.size == visible.size) emptySet() else visible.map { it.id }.toSet() }) { Text(if (sel.size == visible.size && visible.isNotEmpty()) "Ninguno" else "Seleccionar todo") }
-                if (!showArchived) IconButton(onClick = { vm.bulk(sel, null, markListened = true); selection = null }, enabled = sel.isNotEmpty()) { Icon(Icons.Outlined.DoneAll, "Marcar como escuchados") }
-                IconButton(onClick = { vm.bulk(sel, archive = !showArchived, markListened = false); selection = null }, enabled = sel.isNotEmpty()) {
-                    Icon(if (showArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive, if (showArchived) "Desarchivar" else "Archivar")
+                Box {
+                    IconButton(onClick = { batchMenu = true }, enabled = sel.isNotEmpty()) { Icon(Icons.Default.MoreVert, "Acciones de episodios seleccionados") }
+                    DropdownMenu(batchMenu, { batchMenu = false }) {
+                        val picked = visible.filter { it.id in sel }
+                        val rows = picked.map { EpisodeRow(it, podcast.title, podcast.artworkUrl, podcast.author) }
+                        DropdownMenuItem(text = { Text("Descargar seleccionados") }, onClick = {
+                            batchMenu = false; selection = null
+                            player.scope.launch {
+                                var ok = 0; var failed = 0
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    picked.forEach { e -> runCatching { EpisodeDownloads.enqueue(context, e.id, e.audioUrl, e.title, podcast.title) }.onSuccess { ok++ }.onFailure { failed++ } }
+                                }
+                                player.notifyAction("$ok descargas solicitadas · $failed fallidas")
+                            }
+                        })
+                        DropdownMenuItem(text = { Text("Reproducir siguientes") }, enabled = player.controller != null, onClick = { batchMenu = false; player.enqueueBatch(rows, true); selection = null })
+                        DropdownMenuItem(text = { Text("Agregar al final de la cola") }, enabled = player.controller != null, onClick = { batchMenu = false; player.enqueueBatch(rows, false); selection = null })
+                        if (!showArchived) DropdownMenuItem(text = { Text("Marcar como escuchados") }, onClick = { batchMenu = false; vm.bulk(sel, null, markListened = true); selection = null })
+                        DropdownMenuItem(text = { Text(if (showArchived) "Desarchivar" else "Archivar") }, onClick = { batchMenu = false; vm.bulk(sel, !showArchived, false); selection = null })
+                    }
                 }
             }
         }
@@ -145,6 +165,8 @@ internal class PodcastViewModel(app: android.app.Application) : AndroidViewModel
             }
         }
         if (!showArchived) item { SectionLabel("Episodios", if (episodes.isEmpty()) null else "${visible.size}") }
+        item { FilterChip(selected = onlyDownloads, onClick = { onlyDownloads = !onlyDownloads }, label = { Text("Solo descargados") }, leadingIcon = { Icon(Icons.Outlined.OfflinePin, null) }) }
+        if (onlyDownloads && visible.isEmpty()) item { Text("No hay episodios descargados disponibles en esta vista. Desactiva el filtro para ver el resto.", style = MaterialTheme.typography.bodyMedium) }
         if (vm.refreshing && episodes.isEmpty()) item { LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.secondary) }
         vm.error?.let { item { Text(it, color = if (episodes.isEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(.55f), style = MaterialTheme.typography.bodySmall) } }
         if (!vm.refreshing && episodes.isEmpty() && vm.error == null) item { Text("Este feed no contiene episodios reproducibles.") }
