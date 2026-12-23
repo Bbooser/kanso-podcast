@@ -4,6 +4,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ListeningHelpersTest {
+    @Test fun episodeSearchFindsWordsInTitleAndDescription() {
+        assertTrue(matchesDownload("ciencia volcan", "Noticias de ciencia", "Una descripción del volcán"))
+        assertFalse(matchesDownload("ciencia planeta", "Noticias de ciencia", "Una descripción del volcán"))
+    }
     @Test fun searchMatchesAccentAndWordsAcrossTitleAndPodcast() {
         assertTrue(matchesDownload("cafe ciencia", "Café con amigos", "Ciencia diaria"))
         assertFalse(matchesDownload("café historia", "Café con amigos", "Ciencia diaria"))

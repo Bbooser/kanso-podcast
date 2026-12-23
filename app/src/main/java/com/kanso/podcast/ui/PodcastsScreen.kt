@@ -83,6 +83,7 @@ internal class PodcastsViewModel(app: android.app.Application) : AndroidViewMode
     fun toggleFavorite(p: PodcastEntity) = viewModelScope.launch { repo.setPodcastFavorite(p.feedUrl, !p.isFavorite) }
     val folders = repo.folders.stateIn(this, emptyList())
     val loaded = repo.podcastEntities.map { true }.stateIn(this, false)
+    val continueEpisode = repo.inProgress.map { rows -> rows.firstOrNull { !it.episode.archived } }.stateIn(this, null)
     fun unsubscribe(p: PodcastEntity) = viewModelScope.launch { repo.unsubscribe(p.feedUrl) }
     fun move(p: PodcastEntity, folder: String?) = viewModelScope.launch { repo.setFolder(p.feedUrl, folder) }
     fun createFolder(name: String) = viewModelScope.launch { if (name.isNotBlank()) repo.createFolder(name) }
@@ -165,6 +166,7 @@ internal class PodcastsViewModel(app: android.app.Application) : AndroidViewMode
  */
 @Composable internal fun PodcastsScreen(player: PlayerConnection, onOpen: (PodcastSearchResult) -> Unit, onOpenFolder: (String) -> Unit, onDiscover: () -> Unit, modifier: Modifier, folder: String? = null, onBack: (() -> Unit)? = null, onSearch: () -> Unit = onDiscover, vm: PodcastsViewModel = viewModel()) {
     val all by vm.podcasts.collectAsStateWithLifecycle()
+    val continueEpisode by vm.continueEpisode.collectAsStateWithLifecycle()
     val folders by vm.folders.collectAsStateWithLifecycle()
     val loaded by vm.loaded.collectAsStateWithLifecycle()
     val stats by vm.stats.collectAsStateWithLifecycle()
@@ -263,6 +265,23 @@ internal class PodcastsViewModel(app: android.app.Application) : AndroidViewMode
                     DropdownMenuItem({ Text("Seleccionar") }, onClick = { menu = false; selection = emptySet() }, leadingIcon = { Icon(Icons.Outlined.Checklist, null) })
                     if (folder == null) DropdownMenuItem({ Text("Organizar por categoría") }, onClick = { menu = false; organizing = true }, leadingIcon = { Icon(Icons.Outlined.Category, null) })
                     DropdownMenuItem({ Text("Actualizar todos los feeds") }, onClick = { menu = false; vm.refreshAll() }, leadingIcon = { Icon(Icons.Outlined.Sync, null) })
+                }
+            }
+        }
+        if (folder == null && selection == null) continueEpisode?.let { row ->
+            Surface(Modifier.fillMaxWidth().padding(horizontal = Kanso.screenPadding, vertical = 8.dp), shape = Kanso.card, color = MaterialTheme.colorScheme.surfaceVariant) {
+                Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Continuar escuchando") {
+                    if (player.episodeId == row.episode.id && player.playing) player.openRequest++
+                    else player.play(row.episode, row.podcastTitle.orEmpty(), row.podcastArtwork, startMs = if (player.episodeId == row.episode.id) player.position else null)
+                }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Artwork(row.episode.artworkUrl ?: row.podcastArtwork, row.episode.title, 48.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Continuar escuchando", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
+                        Text(row.episode.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                        Text("${row.podcastTitle.orEmpty()} · ${remainingLabel(row.episode)}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Icon(Icons.Default.PlayArrow, null)
                 }
             }
         }

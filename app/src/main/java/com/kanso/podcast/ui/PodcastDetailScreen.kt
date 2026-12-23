@@ -86,9 +86,14 @@ internal class PodcastViewModel(app: android.app.Application) : AndroidViewModel
     val subscription by vm.subscription.collectAsStateWithLifecycle()
     val downloaded by vm.downloaded.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val viewPrefs = remember { context.getSharedPreferences("episode_views", 0) }
     var settings by remember { mutableStateOf(false) }
-    var showArchived by rememberSaveable(podcast.feedUrl) { mutableStateOf(false) }
-    var onlyDownloads by rememberSaveable(podcast.feedUrl) { mutableStateOf(false) }
+    var showArchived by rememberSaveable(podcast.feedUrl) { mutableStateOf(viewPrefs.getBoolean("archived:${podcast.feedUrl}", false)) }
+    var onlyDownloads by rememberSaveable(podcast.feedUrl) { mutableStateOf(viewPrefs.getBoolean("downloads:${podcast.feedUrl}", false)) }
+    var episodeQuery by rememberSaveable(podcast.feedUrl) { mutableStateOf(viewPrefs.getString("query:${podcast.feedUrl}", "").orEmpty()) }
+    LaunchedEffect(showArchived, onlyDownloads, episodeQuery) {
+        viewPrefs.edit().putBoolean("archived:${podcast.feedUrl}", showArchived).putBoolean("downloads:${podcast.feedUrl}", onlyDownloads).putString("query:${podcast.feedUrl}", episodeQuery).apply()
+    }
     var batchMenu by remember { mutableStateOf(false) }
     var selection by remember { mutableStateOf<Set<String>?>(null) }
     androidx.activity.compose.BackHandler(enabled = selection != null || showArchived) { if (selection != null) selection = null else showArchived = false }
@@ -99,7 +104,8 @@ internal class PodcastViewModel(app: android.app.Application) : AndroidViewModel
     } }
     val sorted = if (subscription?.episodeSort == "OLDEST") episodes.reversed() else episodes
     val archivedCount = detailEpisodes(episodes, archivedView = true).size
-    val visible = detailEpisodes(sorted, showArchived).filter { !onlyDownloads || it.id in downloaded }
+    val visible = detailEpisodes(sorted, showArchived).filter { (!onlyDownloads || it.id in downloaded) && matchesDownload(episodeQuery, it.title, it.description) }
+    LaunchedEffect(episodeQuery) { selection = null }
     LaunchedEffect(onlyDownloads) { selection = null }
     LaunchedEffect(showArchived) { selection = null }
     val sel = selection
@@ -175,7 +181,13 @@ internal class PodcastViewModel(app: android.app.Application) : AndroidViewModel
             }
         }
         if (!showArchived) item { SectionLabel("Episodios", if (episodes.isEmpty()) null else "${visible.size}") }
-        item { FilterChip(selected = onlyDownloads, onClick = { onlyDownloads = !onlyDownloads }, label = { Text("Solo descargados") }, leadingIcon = { Icon(Icons.Outlined.OfflinePin, null) }) }
+        item {
+            OutlinedTextField(episodeQuery, { episodeQuery = it }, Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("Buscar en este podcast") }, placeholder = { Text("Título o descripción") },
+                leadingIcon = { Icon(Icons.Outlined.Search, null) }, trailingIcon = { if (episodeQuery.isNotEmpty()) IconButton(onClick = { episodeQuery = "" }) { Icon(Icons.Default.Close, "Borrar búsqueda") } })
+            FilterChip(selected = onlyDownloads, onClick = { onlyDownloads = !onlyDownloads }, label = { Text("Solo descargados") }, leadingIcon = { Icon(Icons.Outlined.OfflinePin, null) })
+        }
+        if (episodeQuery.isNotBlank() && visible.isEmpty()) item { Text("Sin resultados en los episodios guardados. Prueba otras palabras o desactiva los filtros.") }
         if (onlyDownloads && visible.isEmpty()) item { Text("No hay episodios descargados disponibles en esta vista. Desactiva el filtro para ver el resto.", style = MaterialTheme.typography.bodyMedium) }
         if (vm.refreshing && episodes.isEmpty()) item { LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.secondary) }
         vm.error?.let { item { Text(it, color = if (episodes.isEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(.55f), style = MaterialTheme.typography.bodySmall) } }

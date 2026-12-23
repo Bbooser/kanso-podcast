@@ -71,6 +71,7 @@ class V040DaoTest {
         context.getSharedPreferences("appearance", 0).edit().putInt("podcasts_columns", 4).putFloat("x", 1.5f).putLong("y", 7L).commit()
         context.getSharedPreferences("playback_session", 0).edit().putInt("index", 3).commit()
         context.getSharedPreferences("playback_options", 0).edit().putInt("back_seconds", 15).putBoolean("sleep_fade", true).commit()
+        context.getSharedPreferences("episode_views", 0).edit().putBoolean("downloads:https://a.mx", true).putString("query:https://a.mx", "ciencia").commit()
     }
 
     @Test fun backupRoundTripThroughZipReplacesEverything() = runBlocking {
@@ -87,7 +88,10 @@ class V040DaoTest {
         // Wipe and restore into an empty library: episodes are not fetched yet, so state goes to pending_state.
         dao.deleteAllPodcasts(); dao.deleteAllEpisodes(); dao.deleteAllFolders(); dao.deleteAllPlaylists(); dao.deleteAllBookmarks()
         context.getSharedPreferences("automation", 0).edit().clear().commit()
+        context.getSharedPreferences("episode_views", 0).edit().clear().commit()
         manager.restore(read, replace = true)
+        assertEquals("ciencia", context.getSharedPreferences("episode_views", 0).getString("query:https://a.mx", null))
+        assertTrue(context.getSharedPreferences("episode_views", 0).getBoolean("downloads:https://a.mx", false))
         assertEquals(15, context.getSharedPreferences("playback_options", 0).getInt("back_seconds", 0))
         assertEquals(original.podcasts, dao.podcastList())
         assertEquals(setOf("Ciencia", "Vacía"), dao.folderRows().map { it.name }.toSet())
