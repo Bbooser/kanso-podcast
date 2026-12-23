@@ -261,6 +261,7 @@ private val PODCAST_SPEEDS = listOf(0.8f, 1f, 1.2f, 1.5f, 1.8f, 2f)
                 }
                 HorizontalDivider()
                 Text("Nuevos episodios a la cola", fontWeight = FontWeight.Medium)
+                Text("Elige si se añaden después del actual o al final. General usa la regla de Ajustes; no interrumpe el episodio que escuchas.", style = MaterialTheme.typography.bodySmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(autoQueue == null, onClick = { autoQueue = null }, label = { Text("General") })
                     com.kanso.podcast.data.AutoQueueMode.entries.forEach { m -> FilterChip(autoQueue == m.key, onClick = { autoQueue = m.key }, label = { Text(m.label) }) }

@@ -80,6 +80,7 @@ import androidx.compose.ui.zIndex
             CastButton(player)
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Kanso.screenPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { SavedListeningSessions(player) }
             if (upNext.isNotEmpty()) item { Text("${upNext.size} episodios siguientes · $durationSummary", style = MaterialTheme.typography.bodyMedium) }
             if (player.title.isNotBlank()) item {
                 Row(Modifier.fillMaxWidth().clip(Kanso.card).background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = onOpenPlayer).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {

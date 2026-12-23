@@ -64,6 +64,7 @@ internal class SettingsViewModel(app: android.app.Application) : AndroidViewMode
     var systemTheme by remember { mutableStateOf(appearance.getBoolean("system_theme", false)) }
     var backSeconds by remember { mutableIntStateOf(playback.getInt("back_seconds", 30)) }
     var forwardSeconds by remember { mutableIntStateOf(playback.getInt("forward_seconds", 30)) }
+    var playNowMode by remember { mutableStateOf(playback.getString("play_now_mode", "KEEP")) }
     var fade by remember { mutableStateOf(playback.getBoolean("sleep_fade", true)) }
     val subscriptions by vm.podcasts.collectAsStateWithLifecycle()
     var transferMessage by remember { mutableStateOf<String?>(null) }
@@ -115,6 +116,14 @@ internal class SettingsViewModel(app: android.app.Application) : AndroidViewMode
         if (!systemTheme) item { ToggleSetting(if (dark) Icons.Outlined.DarkMode else Icons.Outlined.LightMode, "Modo oscuro", dark, onDarkChange) }
         item { PalettePicker(palette, onPaletteChange) }
         item { SectionLabel("Reproducción") }
+        item {
+            Text("Al reproducir otro episodio", style = MaterialTheme.typography.titleMedium)
+            Column {
+                FilterChip(selected = playNowMode != "REPLACE", onClick = { playNowMode = "KEEP"; playback.edit().putString("play_now_mode", "KEEP").apply() }, label = { Text("Conservar la cola") })
+                FilterChip(selected = playNowMode == "REPLACE", onClick = { playNowMode = "REPLACE"; playback.edit().putString("play_now_mode", "REPLACE").apply() }, label = { Text("Reemplazar la cola") })
+            }
+            Text("Reanudar el episodio actual conserva la cola. Reproducir todo reemplaza la cola con esa lista.", style = MaterialTheme.typography.bodySmall)
+        }
         item {
             Text("Saltos en la app", style = MaterialTheme.typography.titleMedium)
             Text("Retroceder", style = MaterialTheme.typography.bodySmall)

@@ -125,13 +125,25 @@ internal class PlayerConnection(private val context: Context) {
             val item = mediaItemFor(e, podcastTitle, fallbackArtwork)
             localSource = item.localConfiguration?.uri?.scheme == "file"
             val existing = (0 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId == e.id }
+            val replaces = com.kanso.podcast.data.shouldReplaceQueue(context.getSharedPreferences("playback_options", 0).getString("play_now_mode", "KEEP"), c.currentMediaItem?.mediaId, e.id)
+            val previous = if (replaces) (0 until c.mediaItemCount).map { c.getMediaItemAt(it) } else emptyList()
+            val previousIndex = c.currentMediaItemIndex.coerceAtLeast(0)
+            val previousPosition = c.currentPosition.coerceAtLeast(0)
+            val previousPlaying = c.playWhenReady
             when {
+                replaces -> c.setMediaItem(item, saved)
                 existing != null -> { c.replaceMediaItem(existing, item); c.seekTo(existing, saved) }
                 c.mediaItemCount == 0 -> c.setMediaItem(item, saved)
                 else -> { val target = c.currentMediaItemIndex + 1; c.addMediaItem(target, item); c.seekTo(target, saved) }
             }
             c.prepare(); c.playWhenReady = true
             preparing = false
+            if (replaces && previous.isNotEmpty()) notifyAction("Cola reemplazada") {
+                if (c.mediaItemCount == 1 && c.currentMediaItem?.mediaId == e.id) {
+                    c.setMediaItems(previous, previousIndex.coerceIn(previous.indices), previousPosition)
+                    c.prepare(); c.playWhenReady = previousPlaying
+                } else notifyAction("La cola cambió; no se reemplazó al deshacer")
+            }
             context.getSharedPreferences("now_playing", 0).edit().putString("title", e.title).putString("podcast", podcastTitle).apply()
             launch(Dispatchers.IO) { KansoWidget().updateAll(context) }
         }
