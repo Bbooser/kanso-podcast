@@ -180,11 +180,11 @@ internal class SettingsViewModel(app: android.app.Application) : AndroidViewMode
 }
 
 @Composable private fun DiagnosticsCard(context: Context, subscriptionCount: Int) {
-    val downloads = remember { downloadCount(context) }
+    val downloads by produceState<Int?>(null, context) { value = downloadCount(context) }
     Column(Modifier.fillMaxWidth().clip(Kanso.card).background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text("Diagnóstico", fontWeight = FontWeight.SemiBold)
         DiagnosticLine("Biblioteca", "$subscriptionCount suscripciones")
-        DiagnosticLine("Descargas", "$downloads elementos")
+        DiagnosticLine("Descargas", downloads?.let { "$it elementos" } ?: "Cargando…")
         DiagnosticLine("Almacenamiento", "Base de datos local (Room)")
         DiagnosticLine("Android Auto", "Navegación y búsqueda")
         DiagnosticLine("Widget", "Controles habilitados")

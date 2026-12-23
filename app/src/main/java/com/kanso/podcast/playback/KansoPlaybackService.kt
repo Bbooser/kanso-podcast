@@ -12,6 +12,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.LibraryResult
@@ -53,6 +54,8 @@ class KansoPlaybackService : MediaLibraryService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val handler = Handler(Looper.getMainLooper())
     private var restored = false
+    private lateinit var sourceResolver: OfflineAudioResolver
+    private var resolvedSource: Pair<String, Boolean>? = null
     private var sleepAt = 0L
     private var currentEpisodeId: String? = null
     private val sleepRunnable = Runnable { active.pause(); clearSleepTimer() }
@@ -144,13 +147,21 @@ class KansoPlaybackService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         repo = KansoRepository.get(this)
+        sourceResolver = OfflineAudioResolver(this) { id, local ->
+            handler.post {
+                if (active === player && active.currentMediaItem?.mediaId == id) {
+                    resolvedSource = id to local
+                    publishExtras()
+                }
+            }
+        }
         val http = DefaultHttpDataSource.Factory()
-            .setUserAgent("KansoPodcast/0.4.0 (Android)")
+            .setUserAgent("KansoPodcast/${com.kanso.podcast.BuildConfig.VERSION_NAME} (Android)")
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(30_000)
         player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(ResolvingDataSource.Factory(DefaultDataSource.Factory(this, http), sourceResolver)))
             .setAudioAttributes(AudioAttributes.Builder().setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).setUsage(C.USAGE_MEDIA).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .setSeekBackIncrementMs(SKIP_MS).setSeekForwardIncrementMs(SKIP_MS)
@@ -165,7 +176,13 @@ class KansoPlaybackService : MediaLibraryService() {
     }
 
     private val listener = object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (playWhenReady && active.playbackState == Player.STATE_IDLE && active.mediaItemCount > 0) active.prepare()
+            }
             override fun onEvents(player: Player, events: Player.Events) {
+                if (events.contains(Player.EVENT_TIMELINE_CHANGED)) {
+                    sourceResolver.register((0 until player.mediaItemCount).map { player.getMediaItemAt(it) })
+                }
                 if (!restored) return
                 publishExtras()
                 persistSession()
@@ -226,15 +243,16 @@ class KansoPlaybackService : MediaLibraryService() {
         saveEpisodeProgress()
         current.stop()
         scope.launch {
-            val prepared = if (target === player) items.map(::localized) else items.map { remoteItem(it) }
+            val prepared = if (target === player) items.map { localized(it) } else items.map { remoteItem(it) }
+            if (target === player) sourceResolver.register(prepared)
             if (prepared.isNotEmpty()) { target.setMediaItems(prepared, index.coerceIn(prepared.indices), position); target.prepare(); target.playWhenReady = play }
             session.player = target
         }
     }
 
-    private fun localized(item: MediaItem): MediaItem {
-        val uri = EpisodeDownloads.localFile(this, item.mediaId)?.let(Uri::fromFile) ?: return item
-        return item.buildUpon().setUri(uri).build()
+    private suspend fun localized(item: MediaItem): MediaItem = withContext(Dispatchers.IO) {
+        val uri = EpisodeDownloads.localFile(this@KansoPlaybackService, item.mediaId)?.let(Uri::fromFile)
+        if (uri == null) item else item.buildUpon().setUri(uri).build()
     }
 
     /** Cast receivers cannot read local files and need a MIME type, so always send the remote URL. */
@@ -302,7 +320,8 @@ class KansoPlaybackService : MediaLibraryService() {
             putLong(EXTRA_SLEEP_AT, sleepAt); putBoolean(EXTRA_SLEEP_END_OF_EPISODE, player.pauseAtEndOfMediaItems)
             putBoolean(EXTRA_TRIM_SILENCE, prefs.getBoolean("trim_silence", false)); putInt(EXTRA_BOOST, prefs.getInt("boost", 0))
             putBoolean(EXTRA_CASTING, session.player !== player)
-            putBoolean("local_source", active.currentMediaItem?.localConfiguration?.uri?.scheme == "file")
+            putBoolean("local_source", active === player && (active.currentMediaItem?.localConfiguration?.uri?.scheme == "file" ||
+                resolvedSource?.let { it.first == active.currentMediaItem?.mediaId && it.second } == true))
         })
     }
     private fun clearSleepTimer() = setSleepTimer(0)
@@ -317,6 +336,7 @@ class KansoPlaybackService : MediaLibraryService() {
 
     private fun persistSession() {
         getSharedPreferences("playback_session", MODE_PRIVATE).edit()
+            .putString("episode_id", active.currentMediaItem?.mediaId)
             .putInt("index", active.currentMediaItemIndex.coerceAtLeast(0))
             .putLong("position", active.currentPosition.coerceAtLeast(0))
             .putFloat("speed", active.playbackParameters.speed)
@@ -328,18 +348,21 @@ class KansoPlaybackService : MediaLibraryService() {
         runCatching {
             val entries = repo.queue()
             if (entries.isNotEmpty() && player.mediaItemCount == 0) {
+                val local = withContext(Dispatchers.IO) { EpisodeDownloads.localUris(this@KansoPlaybackService, entries.map { it.episodeId }.toSet()) }
                 val items = entries.map { e ->
                     val remote = repo.episode(e.episodeId)?.audioUrl ?: e.uri
-                    val uri = withContext(Dispatchers.IO) { EpisodeDownloads.playableUri(this@KansoPlaybackService, e.episodeId, remote) }
+                    val uri = local[e.episodeId] ?: Uri.parse(remote)
                     MediaItem.Builder().setMediaId(e.episodeId).setUri(uri)
                         .setMediaMetadata(MediaMetadata.Builder().setTitle(e.title).setArtist(e.artist).setArtworkUri(e.artworkUrl?.let(Uri::parse)).build()).build()
                 }
-                val index = prefs.getInt("index", 0).coerceIn(items.indices)
+                val index = restoredQueueIndex(entries.map { it.episodeId }, prefs.getString("episode_id", null), prefs.getInt("index", 0))
                 // Loading episode URLs suspends; a controller may have started playback meanwhile.
                 if (player.mediaItemCount == 0) {
+                    sourceResolver.register(items)
                     player.setMediaItems(items, index, prefs.getLong("position", 0L).coerceAtLeast(0L))
                     player.setPlaybackSpeed(prefs.getFloat("speed", 1f).takeIf { it in 0.5f..3f } ?: 1f)
-                    player.prepare()
+                    // Restore a paused timeline without opening remote audio at app startup.
+                    // Play prepares it later, after refreshing the local source if necessary.
                 }
             }
         }
@@ -369,10 +392,11 @@ class KansoPlaybackService : MediaLibraryService() {
     }
 
     private fun episodeItem(e: EpisodeEntity, podcastTitle: String?, podcastArtwork: String?): MediaItem =
-        MediaItem.Builder().setMediaId(e.id).setUri(EpisodeDownloads.playableUri(this, e.id, e.audioUrl))
+        MediaItem.Builder().setMediaId(e.id).setUri(e.audioUrl)
             .setMediaMetadata(MediaMetadata.Builder().setTitle(e.title).setArtist(podcastTitle)
                 .setArtworkUri((e.artworkUrl ?: podcastArtwork)?.let(Uri::parse))
                 .setIsBrowsable(false).setIsPlayable(true).setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE).build()).build()
+            .also { sourceResolver.register(listOf(it)) }
 
     private inner class LibraryCallback : MediaLibrarySession.Callback {
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
@@ -398,7 +422,7 @@ class KansoPlaybackService : MediaLibraryService() {
         /** Controllers such as Android Auto send only a media id; resolve it to a playable item. */
         override fun onAddMediaItems(mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>): ListenableFuture<MutableList<MediaItem>> = scope.future {
             mediaItems.map { item ->
-                if (item.localConfiguration != null) item
+                if (item.localConfiguration != null) item.also { sourceResolver.register(listOf(it)) }
                 else repo.episodeRow(item.mediaId)?.let { episodeItem(it.episode, it.podcastTitle, it.podcastArtwork) } ?: item
             }.toMutableList()
         }

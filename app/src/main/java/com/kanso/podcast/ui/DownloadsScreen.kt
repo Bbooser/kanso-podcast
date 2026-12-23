@@ -55,15 +55,17 @@ private enum class DownloadFilter(val label: String) { All("Todas"), Ready("List
     val scope = rememberCoroutineScope()
     val repo = remember { KansoRepository.get(context.applicationContext) }
     var message by remember { mutableStateOf<String?>(null) }
+    var selected by remember { mutableStateOf<EpisodeRow?>(null) }
+    selected?.let { row -> EpisodeSheet(row, player, downloaded = true, onDismiss = { selected = null }, onOpenPodcast = null) }
     fun useDownload(download: LocalDownload, queue: Boolean) {
         scope.launch {
             runCatching {
                 val known = repo.downloadById(download.id)
                 val row = known?.let { repo.episodeRow(it.episodeId) }
                 if (row == null) { message = "No encontramos este episodio en la biblioteca. Abre su podcast para actualizarlo."; return@launch }
-                if (EpisodeDownloads.localFile(context, row.episode.id) == null) { message = "El archivo ya no está disponible. Elimina esta descarga y descárgalo de nuevo desde el podcast."; return@launch }
+                if (kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { EpisodeDownloads.localFile(context, row.episode.id) } == null) { message = "El archivo ya no está disponible. Elimina esta descarga y descárgalo de nuevo desde el podcast."; return@launch }
                 if (queue) { player.enqueue(row.episode, row.podcastTitle.orEmpty(), row.podcastArtwork); message = "Episodio disponible en la cola" }
-                else player.play(row.episode, row.podcastTitle.orEmpty(), row.podcastArtwork)
+                else selected = row
             }.onFailure { message = "No pudimos abrir la descarga. Intenta descargar el episodio de nuevo." }
         }
     }
@@ -85,7 +87,10 @@ private enum class DownloadFilter(val label: String) { All("Todas"), Ready("List
             text = { Text("${download.title}\n\nSe eliminará el archivo del dispositivo. Podrás descargarlo de nuevo desde el podcast.") },
             confirmButton = { TextButton(onClick = {
                 pendingRemoval = null
-                scope.launch { EpisodeDownloads.remove(context, download.id); downloads = queryDownloads(context) }
+                scope.launch {
+                    runCatching { EpisodeDownloads.remove(context, download.id); downloads = queryDownloads(context) }
+                        .onFailure { message = "No se pudo eliminar la descarga. Intenta de nuevo." }
+                }
             }) { Text("Eliminar") } },
             dismissButton = { TextButton(onClick = { pendingRemoval = null }) { Text("Conservar") } })
     }
@@ -96,7 +101,7 @@ private enum class DownloadFilter(val label: String) { All("Todas"), Ready("List
         delay(if (downloads.any { it.status == DownloadManager.STATUS_RUNNING || it.status == DownloadManager.STATUS_PENDING }) 1_500 else 3_000)
     } }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(Kanso.screenPadding), verticalArrangement = Arrangement.spacedBy(Kanso.itemGap)) {
-        item { ScreenHeader("Descargas", "Tus episodios, listos sin conexión.", onBack = onBack) { IconButton(onClick = { downloads = queryDownloads(context) }) { Icon(Icons.Outlined.Refresh, "Actualizar") } } }
+        item { ScreenHeader("Descargas", "Tus episodios, listos sin conexión.", onBack = onBack) { IconButton(onClick = { scope.launch { downloads = queryDownloads(context) } }) { Icon(Icons.Outlined.Refresh, "Actualizar") } } }
         item { OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Buscar título o podcast") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, trailingIcon = { if (query.isNotBlank()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "Borrar búsqueda") } }) }
         item { LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(DownloadFilter.entries) { choice -> FilterChip(selected = filter == choice, onClick = { filter = choice }, label = { Text(choice.label) }) }
@@ -107,7 +112,7 @@ private enum class DownloadFilter(val label: String) { All("Todas"), Ready("List
         if (!loading && downloads.isEmpty()) item { EmptyState(Icons.Outlined.DownloadForOffline, "Sin descargas", "Descarga episodios desde un podcast o activa las descargas automáticas en Perfil.") }
         if (downloads.isNotEmpty() && visible.isEmpty()) item { EmptyState(Icons.Outlined.FilterList, "Sin episodios en este filtro", "Elige Todas para ver el resto de tus descargas.") }
         items(visible, key = { it.id }) { d ->
-            Row(Modifier.fillMaxWidth().clip(Kanso.card).background(MaterialTheme.colorScheme.surfaceVariant).clickable(enabled = d.available, onClickLabel = "Reproducir ${d.title}") { useDownload(d, false) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clip(Kanso.card).background(MaterialTheme.colorScheme.surfaceVariant).clickable(enabled = d.available, onClickLabel = "Opciones de ${d.title}") { useDownload(d, false) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (d.status == DownloadManager.STATUS_SUCCESSFUL) Icons.Default.OfflinePin else if (d.status == DownloadManager.STATUS_FAILED) Icons.Outlined.ErrorOutline else Icons.Outlined.Downloading, null, tint = MaterialTheme.colorScheme.secondary)
                 Spacer(Modifier.width(Kanso.itemGap))
                 Column(Modifier.weight(1f)) {
@@ -124,15 +129,16 @@ private enum class DownloadFilter(val label: String) { All("Todas"), Ready("List
                         .onFailure { message = "No se pudo reintentar. Comprueba la conexión y el espacio disponible." }
                     downloads = queryDownloads(context)
                 } }) { Icon(Icons.Outlined.Refresh, "Reintentar") }
-                IconButton(onClick = { pendingRemoval = d }) { Icon(Icons.Outlined.Delete, "Eliminar ${d.title}") }
+                val active = d.status in listOf(DownloadManager.STATUS_PENDING, DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PAUSED)
+                IconButton(onClick = { pendingRemoval = d }) { Icon(if (active) Icons.Default.Close else Icons.Outlined.Delete, if (active) "Cancelar descarga de ${d.title}" else "Eliminar ${d.title}") }
             }
         }
     }
 }
 
-internal fun downloadCount(context: Context) = queryDownloads(context).size
+internal suspend fun downloadCount(context: Context) = queryDownloads(context).size
 
-private fun queryDownloads(context: Context): List<LocalDownload> = runCatching {
+private suspend fun queryDownloads(context: Context): List<LocalDownload> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching {
     val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
     manager.query(DownloadManager.Query()).use { cursor -> buildList {
         val id = cursor.getColumnIndex(DownloadManager.COLUMN_ID); val title = cursor.getColumnIndex(DownloadManager.COLUMN_TITLE); val status = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
@@ -147,7 +153,7 @@ private fun queryDownloads(context: Context): List<LocalDownload> = runCatching 
             add(LocalDownload(cursor.getLong(id), cursor.getString(title) ?: "Episodio", cursor.getInt(status), localUri, cursor.getString(source), cursor.getLong(bytes), cursor.getLong(total), cursor.getInt(reason), ready))
         }
     } }
-}.getOrDefault(emptyList())
+}.getOrDefault(emptyList()) }
 
 private fun downloadStatus(item: LocalDownload) = when (item.status) {
     DownloadManager.STATUS_SUCCESSFUL -> if (item.available) "Disponible sin conexión" else "Archivo local no disponible · reintenta"

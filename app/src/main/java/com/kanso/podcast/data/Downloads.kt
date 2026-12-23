@@ -9,6 +9,8 @@ import java.io.File
 import java.net.URI
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Single place for download naming, enqueueing and lookup, shared by the UI and the worker. */
 object EpisodeDownloads {
@@ -30,8 +32,14 @@ object EpisodeDownloads {
     }
 
     fun availableEpisodeIds(context: Context, ids: Set<String>): Set<String> {
-        val names = completedFiles(context).map { it.name.substringBeforeLast('.') }.toSet()
-        return ids.filterTo(mutableSetOf()) { it.hashCode().toString() in names }
+        return localUris(context, ids).keys
+    }
+
+    /** One directory/provider scan for a whole queue, rather than one scan per episode. */
+    fun localUris(context: Context, ids: Set<String>): Map<String, Uri> {
+        if (ids.isEmpty()) return emptyMap()
+        val files = completedFiles(context).associateBy { it.name.substringBeforeLast('.') }
+        return ids.mapNotNull { id -> files[id.hashCode().toString()]?.let { id to Uri.fromFile(it) } }.toMap()
     }
 
     private fun completedFiles(context: Context): List<File> {
@@ -75,7 +83,7 @@ object EpisodeDownloads {
             .setAllowedOverRoaming(!wifiOnly)
     }
 
-    suspend fun enqueue(context: Context, episodeId: String, audioUrl: String, title: String, description: String?): Long = enqueueLock.withLock {
+    suspend fun enqueue(context: Context, episodeId: String, audioUrl: String, title: String, description: String?): Long = withContext(Dispatchers.IO) { enqueueLock.withLock {
         val repo = KansoRepository.get(context)
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val existing = repo.downloadFor(episodeId)
@@ -92,10 +100,10 @@ object EpisodeDownloads {
         val id = (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request(context, audioUrl, name, title, description))
         KansoRepository.get(context).recordDownload(DownloadEntity(episodeId, id, name, audioUrl, title))
         id
-    }
+    } }
 
     /** Re-enqueues a failed download keeping the same file name, so playback can find it later. */
-    suspend fun retry(context: Context, downloadId: Long, sourceUrl: String, title: String) = enqueueLock.withLock {
+    suspend fun retry(context: Context, downloadId: Long, sourceUrl: String, title: String) = withContext(Dispatchers.IO) { enqueueLock.withLock {
         val repo = KansoRepository.get(context)
         val known = repo.downloadById(downloadId) ?: return@withLock
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
@@ -104,10 +112,10 @@ object EpisodeDownloads {
         val newId = manager.enqueue(request(context, sourceUrl, name, title, null))
         // Keep the old database record if enqueue fails, so the user can retry again.
         repo.recordDownload(known.copy(downloadId = newId))
-    }
+    } }
 
-    suspend fun remove(context: Context, downloadId: Long) = enqueueLock.withLock {
+    suspend fun remove(context: Context, downloadId: Long) = withContext(Dispatchers.IO) { enqueueLock.withLock {
         (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).remove(downloadId)
         KansoRepository.get(context).removeDownload(downloadId)
-    }
+    } }
 }

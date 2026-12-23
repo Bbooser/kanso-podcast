@@ -107,22 +107,31 @@ internal class PlayerConnection(private val context: Context) {
     var casting by mutableStateOf(false)
     val queue = mutableStateListOf<QueueItem>()
     val upNext: List<QueueItem> get() = queue.drop(currentIndex + 1)
-    private var pending: Triple<EpisodeEntity, String, String?>? = null
+    private data class PendingPlay(val episode: EpisodeEntity, val podcast: String, val artwork: String?, val startMs: Long?)
+    private var pending: PendingPlay? = null
+    private var sourceRequest = 0
 
-    private suspend fun mediaItemFor(e: EpisodeEntity, podcastTitle: String, fallbackArtwork: String?) = withContext(Dispatchers.IO) {
-        MediaItem.Builder().setMediaId(e.id).setUri(if (casting) Uri.parse(e.audioUrl) else EpisodeDownloads.playableUri(context, e.id, e.audioUrl))
+    private suspend fun mediaItemFor(e: EpisodeEntity, podcastTitle: String, fallbackArtwork: String?, localUris: Map<String, Uri>? = null) = withContext(Dispatchers.IO) {
+        MediaItem.Builder().setMediaId(e.id).setUri(if (casting) Uri.parse(e.audioUrl) else if (localUris != null) localUris[e.id] ?: Uri.parse(e.audioUrl) else EpisodeDownloads.playableUri(context, e.id, e.audioUrl))
             .setMediaMetadata(MediaMetadata.Builder().setTitle(e.title).setArtist(podcastTitle).setArtworkUri((e.artworkUrl ?: fallbackArtwork)?.let(Uri::parse)).build()).build()
+    }
+
+    private suspend fun mediaItemsFor(rows: List<EpisodeRow>): List<MediaItem> = withContext(Dispatchers.IO) {
+        val local = if (casting) emptyMap() else EpisodeDownloads.localUris(context, rows.map { it.episode.id }.toSet())
+        rows.map { mediaItemFor(it.episode, it.podcastTitle.orEmpty(), it.podcastArtwork, local) }
     }
 
     /** Plays [e] next to the current item without clearing the queue (or jumps to it if already queued). */
     fun play(e: EpisodeEntity, podcastTitle: String, fallbackArtwork: String? = null, startMs: Long? = null) {
         title = e.title; podcast = podcastTitle; artwork = e.artworkUrl ?: fallbackArtwork; episodeId = e.id; openRequest++
         preparing = true; error = null
-        val c = controller ?: run { pending = Triple(e, podcastTitle, fallbackArtwork); return }
+        val request = ++sourceRequest
+        val c = controller ?: run { pending = PendingPlay(e, podcastTitle, fallbackArtwork, startMs); return }
         scope.launch {
             val saved = startMs ?: repo.episode(e.id)?.takeIf { !it.listened }?.progressMs ?: 0L
             error = null
             val item = mediaItemFor(e, podcastTitle, fallbackArtwork)
+            if (request != sourceRequest || controller !== c) return@launch
             localSource = item.localConfiguration?.uri?.scheme == "file"
             val existing = (0 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId == e.id }
             val replaces = com.kanso.podcast.data.shouldReplaceQueue(context.getSharedPreferences("playback_options", 0).getString("play_now_mode", "KEEP"), c.currentMediaItem?.mediaId, e.id)
@@ -167,7 +176,7 @@ internal class PlayerConnection(private val context: Context) {
     fun enqueueBatch(rows: List<EpisodeRow>, next: Boolean) {
         val c = controller ?: return
         scope.launch {
-            val items = rows.distinctBy { it.episode.id }.map { mediaItemFor(it.episode, it.podcastTitle.orEmpty(), it.podcastArtwork) }
+            val items = mediaItemsFor(rows.distinctBy { it.episode.id })
             val before = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
             val anchor = c.currentMediaItem?.mediaId
             var placed = 0
@@ -243,8 +252,10 @@ internal class PlayerConnection(private val context: Context) {
     fun playAll(rows: List<EpisodeRow>) {
         val c = controller ?: return
         if (rows.isEmpty()) return
+        val request = ++sourceRequest
         scope.launch {
-        val items = rows.map { mediaItemFor(it.episode, it.podcastTitle.orEmpty(), it.podcastArtwork) }
+        val items = mediaItemsFor(rows)
+        if (request != sourceRequest || controller !== c) return@launch
         val first = rows.first().episode
         c.setMediaItems(items, 0, if (first.listened) 0 else first.progressMs); c.prepare(); c.playWhenReady = true
         openRequest++
@@ -269,15 +280,17 @@ internal class PlayerConnection(private val context: Context) {
         val pos = controller?.currentPosition ?: position
         scope.launch { repo.addBookmark(id, pos, "Marcador en ${formatTime(pos)}") }
     }
-    fun toggle() { controller?.let { if (it.isPlaying) it.pause() else resumeWithFreshSource() } }
+    fun toggle() { controller?.let { if (it.playWhenReady && it.playerError == null) { sourceRequest++; preparing = false; it.pause() } else resumeWithFreshSource() } }
     private fun resumeWithFreshSource() {
         val c = controller ?: return
+        val request = ++sourceRequest
         scope.launch {
             val current = c.currentMediaItem ?: return@launch
             preparing = true
             val e = repo.episode(current.mediaId)
             val position = c.currentPosition.coerceAtLeast(0)
             val item = e?.let { mediaItemFor(it, podcast, artwork) }
+            if (request != sourceRequest || controller !== c) return@launch
             if (c.currentMediaItem?.mediaId != current.mediaId) { preparing = false; return@launch }
             localSource = (item ?: current).localConfiguration?.uri?.scheme == "file"
             if (item != null && item.localConfiguration?.uri != current.localConfiguration?.uri) {
@@ -311,7 +324,7 @@ internal class PlayerConnection(private val context: Context) {
         } }
         syncQueue(); syncMetadata(); playing = c.isPlaying; speed = c.playbackParameters.speed; readSleepExtras(c.sessionExtras)
         buffering = c.playbackState == Player.STATE_BUFFERING
-        pending?.let { (e, t, a) -> pending = null; play(e, t, a) }
+        pending?.let { (e, t, a, start) -> pending = null; play(e, t, a, start) }
         c.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) { buffering = state == Player.STATE_BUFFERING; if (state == Player.STATE_READY) preparing = false }
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying; context.getSharedPreferences("now_playing", 0).edit().putBoolean("is_playing", isPlaying).apply(); scope.launch(Dispatchers.IO) { KansoWidget().updateAll(context) } }
@@ -338,7 +351,10 @@ internal class PlayerConnection(private val context: Context) {
         val future = MediaController.Builder(context, SessionToken(context, ComponentName(context, KansoPlaybackService::class.java)))
             .setListener(object : MediaController.Listener { override fun onExtrasChanged(controller: MediaController, extras: Bundle) { connection.readSleepExtras(extras) } })
             .buildAsync()
-        future.addListener({ runCatching { future.get() }.onSuccess(connection::attach) }, ContextCompat.getMainExecutor(context))
+        future.addListener({ runCatching { future.get() }.onSuccess(connection::attach).onFailure {
+            connection.preparing = false
+            connection.error = "No se pudo conectar con el reproductor. Cierra y vuelve a abrir la app."
+        } }, ContextCompat.getMainExecutor(context))
         onDispose { MediaController.releaseFuture(future); connection.controller = null; connection.scope.cancel() }
     }
     LaunchedEffect(Unit) { while (true) { connection.controller?.let { connection.position = it.currentPosition.coerceAtLeast(0); connection.duration = it.duration.coerceAtLeast(0) }; delay(500) } }
