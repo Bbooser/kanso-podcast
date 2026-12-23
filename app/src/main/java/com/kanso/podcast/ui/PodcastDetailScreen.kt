@@ -109,7 +109,11 @@ internal class PodcastViewModel(app: android.app.Application) : AndroidViewModel
     LaunchedEffect(onlyDownloads) { selection = null }
     LaunchedEffect(showArchived) { selection = null }
     val sel = selection
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(Kanso.screenPadding), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val listState = rememberEpisodePosition(podcast.feedUrl, episodes.isNotEmpty())
+    val viewKey = listOf(episodeQuery, onlyDownloads.toString(), showArchived.toString())
+    var previousView by remember(podcast.feedUrl) { mutableStateOf(viewKey) }
+    LaunchedEffect(viewKey) { if (previousView != viewKey) { listState.scrollToItem(0); previousView = viewKey } }
+    LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(Kanso.screenPadding), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (sel != null) stickyHeader(key = "selection") {
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { selection = null }) { Icon(Icons.Default.Close, "Salir de la selección") }
@@ -186,16 +190,20 @@ internal class PodcastViewModel(app: android.app.Application) : AndroidViewModel
                 label = { Text("Buscar en este podcast") }, placeholder = { Text("Título o descripción") },
                 leadingIcon = { Icon(Icons.Outlined.Search, null) }, trailingIcon = { if (episodeQuery.isNotEmpty()) IconButton(onClick = { episodeQuery = "" }) { Icon(Icons.Default.Close, "Borrar búsqueda") } })
             FilterChip(selected = onlyDownloads, onClick = { onlyDownloads = !onlyDownloads }, label = { Text("Solo descargados") }, leadingIcon = { Icon(Icons.Outlined.OfflinePin, null) })
+            val labels = activeEpisodeFilters(episodeQuery, onlyDownloads, showArchived)
+            if (labels.isNotEmpty()) {
+                Text("Filtros activos: ${labels.joinToString(" · ")}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
+                TextButton(onClick = { episodeQuery = ""; onlyDownloads = false; showArchived = false }) { Text("Limpiar filtros") }
+            }
         }
-        if (episodeQuery.isNotBlank() && visible.isEmpty()) item { Text("Sin resultados en los episodios guardados. Prueba otras palabras o desactiva los filtros.") }
-        if (onlyDownloads && visible.isEmpty()) item { Text("No hay episodios descargados disponibles en esta vista. Desactiva el filtro para ver el resto.", style = MaterialTheme.typography.bodyMedium) }
+        if (visible.isEmpty() && (episodeQuery.isNotBlank() || onlyDownloads)) item { Text("No hay episodios que coincidan con esta búsqueda y filtros. Usa Limpiar filtros para ver el resto.", style = MaterialTheme.typography.bodyMedium) }
         if (vm.refreshing && episodes.isEmpty()) item { LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.secondary) }
         vm.error?.let { item { Text(it, color = if (episodes.isEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(.55f), style = MaterialTheme.typography.bodySmall) } }
         if (!vm.refreshing && episodes.isEmpty() && vm.error == null) item { Text("Este feed no contiene episodios reproducibles.") }
         if (!showArchived && archivedCount > 0 && sel == null) item {
             TextButton(onClick = { showArchived = true }) { Icon(Icons.Outlined.Inventory2, null); Spacer(Modifier.width(6.dp)); Text("Archivados y escuchados · $archivedCount") }
         }
-        if (showArchived && visible.isEmpty()) item { Text("No hay episodios archivados ni escuchados.", color = MaterialTheme.colorScheme.onSurface.copy(.55f)) }
+        if (showArchived && visible.isEmpty() && episodeQuery.isBlank() && !onlyDownloads) item { Text("No hay episodios archivados ni escuchados.", color = MaterialTheme.colorScheme.onSurface.copy(.55f)) }
         if (showArchived && visible.isNotEmpty() && sel == null) item { TextButton(onClick = { selection = emptySet() }) { Text("Seleccionar varios") } }
         episodeRows(visible.map { EpisodeRow(it, podcast.title, podcast.artworkUrl, podcast.author) }, player, downloaded,
             onSelect = { id -> val cur = selection; if (cur != null) selection = if (id in cur) cur - id else cur + id else selected = id }, showArtwork = false,

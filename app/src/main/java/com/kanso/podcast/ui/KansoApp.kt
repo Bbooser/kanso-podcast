@@ -113,12 +113,12 @@ private sealed interface Overlay {
         if (showPlayer) Box(m.fillMaxSize()) {
             // Library is revealed under the moving player rather than a blank screen.
             PodcastsScreen(player, openPodcast, onOpenFolder = { go(Section.Podcasts); push(Overlay.Folder(it)) },
-                onDiscover = { go(Section.Discover) }, Modifier.fillMaxSize(), onSearch = { go(Section.Podcasts); push(Overlay.Search) })
+                onDiscover = { go(Section.Discover) }, Modifier.fillMaxSize(), onSearch = { go(Section.Podcasts); push(Overlay.Search) }, onDownloads = { go(Section.Podcasts); push(Overlay.Page(ProfilePage.Downloads)) })
             NowPlayingScreen(player, onBack = { showPlayer = false }, Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), onLibrary = { go(Section.Podcasts) })
         }
         else when (top) {
             is Overlay.Podcast -> PodcastDetailScreen(top.podcast, player, onBack = pop, m)
-            is Overlay.Folder -> PodcastsScreen(player, openPodcast, onOpenFolder = { push(Overlay.Folder(it)) }, onDiscover = { go(Section.Discover) }, m, folder = top.name, onBack = pop, onSearch = { push(Overlay.Search) })
+            is Overlay.Folder -> PodcastsScreen(player, openPodcast, onOpenFolder = { push(Overlay.Folder(it)) }, onDiscover = { go(Section.Discover) }, m, folder = top.name, onBack = pop, onSearch = { push(Overlay.Search) }, onDownloads = { push(Overlay.Page(ProfilePage.Downloads)) })
             Overlay.Search -> LibrarySearchScreen(player, onBack = pop, onOpenPodcast = openPodcast, onDiscover = { go(Section.Discover) }, m)
             is Overlay.Playlist -> PlaylistDetailScreen(top.id, player, onBack = pop, onOpenPodcast = openPodcast, m)
             is Overlay.Page -> when (top.page) {
@@ -129,7 +129,7 @@ private sealed interface Overlay {
                 else -> EpisodeCollectionScreen(top.page, player, pop, openPodcast, m)
             }
             null -> tabState.SaveableStateProvider(section.name) { when (section) {
-                Section.Podcasts -> PodcastsScreen(player, openPodcast, onOpenFolder = { push(Overlay.Folder(it)) }, onDiscover = { go(Section.Discover) }, m, onSearch = { push(Overlay.Search) })
+                Section.Podcasts -> PodcastsScreen(player, openPodcast, onOpenFolder = { push(Overlay.Folder(it)) }, onDiscover = { go(Section.Discover) }, m, onSearch = { push(Overlay.Search) }, onDownloads = { push(Overlay.Page(ProfilePage.Downloads)) })
                 Section.Playlists -> PlaylistsScreen(onOpen = { push(Overlay.Playlist(it)) }, m)
                 Section.Discover -> DiscoverScreen(openPodcast, m)
                 Section.UpNext -> UpNextScreen(player, onOpenPlayer = { showPlayer = true }, onDiscover = { go(Section.Discover) }, m)

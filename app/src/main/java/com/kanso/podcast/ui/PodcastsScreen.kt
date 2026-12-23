@@ -164,7 +164,7 @@ internal class PodcastsViewModel(app: android.app.Application) : AndroidViewMode
  * "Podcasts": cover grid of followed shows and folders, ordered by the chosen sort with favorites first.
  * Long-press and drag a podcast onto another to make a folder, or onto a folder to add it. [folder] != null shows one folder.
  */
-@Composable internal fun PodcastsScreen(player: PlayerConnection, onOpen: (PodcastSearchResult) -> Unit, onOpenFolder: (String) -> Unit, onDiscover: () -> Unit, modifier: Modifier, folder: String? = null, onBack: (() -> Unit)? = null, onSearch: () -> Unit = onDiscover, vm: PodcastsViewModel = viewModel()) {
+@Composable internal fun PodcastsScreen(player: PlayerConnection, onOpen: (PodcastSearchResult) -> Unit, onOpenFolder: (String) -> Unit, onDiscover: () -> Unit, modifier: Modifier, folder: String? = null, onBack: (() -> Unit)? = null, onSearch: () -> Unit = onDiscover, onDownloads: () -> Unit = {}, vm: PodcastsViewModel = viewModel()) {
     val all by vm.podcasts.collectAsStateWithLifecycle()
     val continueEpisode by vm.continueEpisode.collectAsStateWithLifecycle()
     val folders by vm.folders.collectAsStateWithLifecycle()
@@ -233,12 +233,13 @@ internal class PodcastsViewModel(app: android.app.Application) : AndroidViewMode
         else Row(Modifier.fillMaxWidth().padding(start = if (onBack != null) 4.dp else Kanso.screenPadding, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver") }
             Text(folder ?: "Podcasts", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (folder == null) IconButton(onClick = { create = true }) { Icon(Icons.Outlined.CreateNewFolder, "Nueva carpeta", tint = MaterialTheme.colorScheme.secondary) }
-            CastButton(player)
+            IconButton(onClick = onDownloads) { Icon(Icons.Outlined.Download, "Abrir Descargas", tint = MaterialTheme.colorScheme.secondary) }
             IconButton(onClick = onSearch) { Icon(Icons.Outlined.Search, "Buscar episodios en tu biblioteca", tint = MaterialTheme.colorScheme.secondary) }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Más opciones") }
                 DropdownMenu(menu, { menu = false }) {
+                    if (folder == null) DropdownMenuItem({ Text("Nueva carpeta") }, onClick = { menu = false; create = true }, leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) })
+                    Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) { Text("Transmitir audio", Modifier.weight(1f)); CastButton(player) }
                     Text("Ordenar por", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface.copy(.55f))
                     PodcastSort.entries.forEach { s ->
                         DropdownMenuItem({ Text(s.label) }, onClick = { menu = false; vm.chooseSort(s) },
@@ -289,7 +290,7 @@ internal class PodcastsViewModel(app: android.app.Application) : AndroidViewMode
         if (folder != null && loaded && tiles.isEmpty()) { EmptyState(Icons.Outlined.Folder, "Carpeta vacía", "Mantén presionado un podcast y suéltalo sobre esta carpeta, o usa “Mover a carpeta…”."); return@Column }
         val dense = vm.columns >= 4
         val gap = if (vm.columns == 5) 6.dp else if (dense) 8.dp else 10.dp
-        val gridState = rememberLazyGridState()
+        val gridState = rememberLibraryPosition(folder ?: "__library__", tiles.isNotEmpty())
         val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
         val density = androidx.compose.ui.platform.LocalDensity.current
         var area by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
