@@ -4,6 +4,9 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlaybackStatusTest {
+    @Test fun reconnectingTakesPriorityOverGenericLoading() {
+        assertEquals("Reconectando · intento 2 de 3", playbackStatus(false, true, false, false, 2))
+    }
     @Test fun preparationTakesPriority() {
         assertEquals("Preparando audio…", playbackStatus(true, true, false, false))
     }

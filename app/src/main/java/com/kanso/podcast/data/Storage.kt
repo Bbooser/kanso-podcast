@@ -4,6 +4,8 @@ import android.app.DownloadManager
 import android.content.Context
 import android.os.Environment
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** One downloaded episode on disk. */
 data class StorageItem(
@@ -49,7 +51,7 @@ object KansoStorage {
         return picked
     }
 
-    suspend fun report(context: Context): StorageReport {
+    suspend fun report(context: Context): StorageReport = withContext(Dispatchers.IO) {
         val dir = context.getExternalFilesDir(Environment.DIRECTORY_PODCASTS)
         val rows = KansoRepository.get(context).downloadRows()
         val items = rows.mapNotNull { row ->
@@ -57,10 +59,10 @@ object KansoStorage {
             StorageItem(row.download.episodeId, row.download.downloadId, row.podcastFeedUrl, row.podcastTitle ?: "Sin podcast", file.length(),
                 row.listened ?: false, row.favorite ?: false, row.publishedAt ?: 0)
         }
-        return StorageReport(items, (limitGb(context) * GB).toLong())
+        StorageReport(items, (limitGb(context) * GB).toLong())
     }
 
-    suspend fun delete(context: Context, items: List<StorageItem>): Long {
+    suspend fun delete(context: Context, items: List<StorageItem>): Long = withContext(Dispatchers.IO) {
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val repo = KansoRepository.get(context)
         var freed = 0L
@@ -69,7 +71,7 @@ object KansoStorage {
             EpisodeDownloads.localFile(context, item.episodeId)?.delete()
             repo.removeDownload(item.downloadId); freed += item.bytes
         }
-        return freed
+        freed
     }
 
     suspend fun cleanupPlayed(context: Context): Long = report(context).let { r -> delete(context, r.items.filter(::cleanable)) }

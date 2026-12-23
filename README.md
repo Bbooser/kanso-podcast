@@ -1,4 +1,4 @@
-# Kanso Podcast 0.4.21
+# Kanso Podcast 0.4.22
 Una experiencia de podcast serena: menos mantenimiento, más escucha.
 
 App Android nativa en Kotlin + Jetpack Compose (Material 3), minSdk 26, targetSdk 36.
@@ -41,6 +41,16 @@ Se permite HTTP en claro (vía `res/xml/network_security_config.xml`) solo porqu
 
 ## Compilar
 JDK 17+ (probado con 21) y Android SDK 36: `./gradlew assembleDebug`.
+
+## Novedades 0.4.22
+- Reintentos de audio ante fallos transitorios de red y HTTP 408/429/500/502/503/504: hasta tres, con espera de 1, 2 y 4 segundos; ExoPlayer conserva la posición y la cola.
+- Minirreproductor y Now Playing distinguen carga, reconexión, pausa y error. El botón permite pausar durante la carga y reintentar ante un error.
+- Cola con episodio actual, siguiente y procedencia automática para los episodios añadidos por la automatización a partir de esta versión.
+- Máximo acumulado por podcast para descargas automáticas (0 = sin límite), contando archivos guardados y solicitudes en proceso. No borra episodios para cumplir ese máximo.
+- Reserva configurable de espacio libre (512 MB por defecto), además del límite total existente. Al planificar descargas se descuentan las pendientes y se estiman 128 MB por audio de tamaño desconocido; no es un límite estricto del tamaño real.
+- Descargas y Ajustes explican cuándo esperan conexión/red sin consumo medido y muestran el resultado de la última revisión automática.
+- `versionName 0.4.22`, `versionCode 40`.
+- Quedan pendientes pruebas prolongadas de cortes reales de red, Bluetooth, pantalla apagada y modo avión en dispositivo físico.
 
 ## Novedades 0.4.21
 - Biblioteca sin la tarjeta superior «Continuar escuchando»; se mantiene el minirreproductor.

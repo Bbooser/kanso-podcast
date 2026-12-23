@@ -136,6 +136,7 @@ internal class SettingsViewModel(app: android.app.Application) : AndroidViewMode
         item { Text("Reduce el volumen en los últimos 10 segundos del temporizador por minutos.", style = MaterialTheme.typography.bodySmall) }
         item { SectionLabel("Automatización") }
         item { NumberSetting(Icons.Outlined.Download, "Descargas por podcast", if (count == 0) "Desactivadas" else "$count episodios nuevos", count, 0..10) { count = it; persist() } }
+        item { AutomaticDownloadLimits() }
         item { ToggleSetting(Icons.Outlined.Inventory2, "Archivar al terminar", archive) { archive = it; persist() } }
         item { NumberSetting(Icons.Outlined.DeleteSweep, "Borrado automático", if (days == 0) "Nunca" else "$days días después de escucharlo", days, 0..30) { days = it; persist() } }
         item { ToggleSetting(Icons.Outlined.Wifi, "Descargar solo con Wi‑Fi", wifi) { wifi = it; persist() } }

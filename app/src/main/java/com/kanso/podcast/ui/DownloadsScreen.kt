@@ -107,6 +107,7 @@ private enum class DownloadFilter(val label: String) { All("Todas"), Ready("List
             items(DownloadFilter.entries) { choice -> FilterChip(selected = filter == choice, onClick = { filter = choice }, label = { Text(choice.label) }) }
         } }
         item { Text("${visible.size} episodios · ${downloads.count { it.available }} listos sin conexión", style = MaterialTheme.typography.bodySmall) }
+        item { AutomaticDownloadStatus() }
         if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         message?.let { text -> item { Text(text, color = MaterialTheme.colorScheme.secondary) } }
         if (!loading && downloads.isEmpty()) item { EmptyState(Icons.Outlined.DownloadForOffline, "Sin descargas", "Descarga episodios desde un podcast o activa las descargas automáticas en Perfil.") }

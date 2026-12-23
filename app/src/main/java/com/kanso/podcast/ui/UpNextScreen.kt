@@ -86,7 +86,7 @@ import androidx.compose.ui.zIndex
                 Row(Modifier.fillMaxWidth().clip(Kanso.card).background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = onOpenPlayer).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Artwork(player.artwork, player.title, 56.dp, RoundedCornerShape(10.dp)); Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(if (player.playing) "REPRODUCIENDO" else "EN PAUSA", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                        Text(if (player.error != null) "ACTUAL · NECESITA REINTENTAR" else if (player.retryAttempt > 0) "ACTUAL · RECONECTANDO" else if (player.preparing || player.buffering) "ACTUAL · CARGANDO" else if (player.playing) "REPRODUCIENDO" else "ACTUAL · EN PAUSA", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                         Text(player.title, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (player.duration > 0) Text("${formatDuration(remainingCurrent)} restantes", style = MaterialTheme.typography.bodySmall, color = muted)
                     }
@@ -119,7 +119,11 @@ import androidx.compose.ui.zIndex
                                 onDragCancel = { dragIndex = null; dragOffset = 0f })
                         }, tint = muted)
                         Artwork(q.artwork, q.title, 48.dp, RoundedCornerShape(10.dp)); Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) { Text(q.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium); Text(q.podcast, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1) }
+                        Column(Modifier.weight(1f)) {
+                            if (index == 0 || q.automatic) Text(listOfNotNull(if (index == 0) "SIGUIENTE" else null, if (q.automatic) "Añadido automáticamente" else null).joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                            Text(q.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                            Text(q.podcast, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1)
+                        }
                         var options by remember(q.id) { mutableStateOf(false) }
                         Box {
                             IconButton(onClick = { options = true }) { Icon(Icons.Default.MoreVert, "Opciones de ${q.title}") }

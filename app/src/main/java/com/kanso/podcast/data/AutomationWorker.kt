@@ -7,13 +7,16 @@ import com.kanso.podcast.data.db.PodcastEntity
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import java.util.concurrent.TimeUnit
 
 class AutomationWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     private val repo = KansoRepository.get(applicationContext)
 
-    override suspend fun doWork(): Result = runCatching {
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) { runCatching {
         val automation = applicationContext.getSharedPreferences("automation", 0)
         val podcasts = repo.podcastList()
         val fresh = coroutineScope { podcasts.map { p -> async { p to repo.refreshNew(p.toModel()).getOrDefault(emptyList()) } }.awaitAll() }
@@ -25,8 +28,9 @@ class AutomationWorker(context: Context, params: WorkerParameters) : CoroutineWo
         deleteExpired(automation.getInt("delete_days", 7))
         val overLimit = KansoStorage.enforceLimit(applicationContext)
         if (!overLimit) downloadNewest(podcasts, automation.getInt("download_count", 0))
+        else automation.edit().putString("download_status", "Automáticas en espera: se alcanzó el límite de almacenamiento").apply()
         Result.success()
-    }.getOrElse { Result.retry() }
+    }.getOrElse { if (it is CancellationException) throw it; Result.retry() } }
 
     /** Hands new episodes to the playback service, which owns the live queue (see KansoPlaybackService.consumeAutoQueue). */
     private suspend fun queueNew(fresh: List<Pair<PodcastEntity, List<String>>>, global: String?) {
@@ -44,14 +48,51 @@ class AutomationWorker(context: Context, params: WorkerParameters) : CoroutineWo
             seenPrefs.getString("urls_ordered", null)?.let { raw -> runCatching { JSONArray(raw).let { a -> for (i in 0 until a.length()) add(a.getString(i)) } } }
                 ?: addAll(seenPrefs.getStringSet("urls", emptySet()) ?: emptySet())
         }
-        podcasts.forEach { podcast ->
-            val count = podcast.autoDownloadCount ?: globalCount
-            if (count <= 0) return@forEach
-            repo.newestUnplayed(podcast.feedUrl, count).forEach { row ->
-                val episode = row.episode
-                if (seen.add(episode.audioUrl)) EpisodeDownloads.enqueue(applicationContext, episode.id, episode.audioUrl, episode.title, podcast.title)
+        val prefs = applicationContext.getSharedPreferences("automation", 0)
+        val rows = repo.downloadRows()
+        val known = rows.associateBy { it.download.downloadId }
+        val localIds = EpisodeDownloads.availableEpisodeIds(applicationContext, rows.map { it.download.episodeId }.toSet())
+        val counts = mutableMapOf<String, Int>()
+        val activeUrls = mutableSetOf<String>()
+        rows.filter { it.download.episodeId in localIds }.forEach { row ->
+            row.podcastFeedUrl?.let { counts[it] = counts.getOrDefault(it, 0) + 1 }
+            activeUrls += row.download.sourceUrl
+        }
+        var pendingBytes = 0L
+        val manager = applicationContext.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        manager.query(DownloadManager.Query()).use { cursor ->
+            val id = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
+            val status = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
+            val total = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+            val downloaded = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+            while (cursor.moveToNext()) {
+                val row = known[cursor.getLong(id)] ?: continue
+                val inFlight = cursor.getInt(status) in listOf(DownloadManager.STATUS_PENDING, DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PAUSED)
+                if (inFlight && row.download.episodeId !in localIds) row.podcastFeedUrl?.let { counts[it] = counts.getOrDefault(it, 0) + 1 }
+                if (inFlight) activeUrls += row.download.sourceUrl
+                if (inFlight) pendingBytes += if (cursor.getLong(total) > 0) (cursor.getLong(total) - cursor.getLong(downloaded)).coerceAtLeast(0) else AUTO_AUDIO_ESTIMATE
             }
         }
+        val candidates = podcasts.flatMap { podcast ->
+            val count = podcast.autoDownloadCount ?: globalCount
+            if (count <= 0) emptyList() else repo.newestUnplayed(podcast.feedUrl, count).map { row ->
+                row.episode.let { AutomaticCandidate(it.id, it.audioUrl, it.title, podcast.feedUrl, podcast.title) }
+            }
+        }
+        val dir = applicationContext.getExternalFilesDir(android.os.Environment.DIRECTORY_PODCASTS)
+        val report = KansoStorage.report(applicationContext)
+        val reserve = prefs.getInt("reserve_free_mb", 512).coerceIn(0, 2048) * 1024L * 1024
+        val budget = automaticBudget(dir?.usableSpace ?: 0, reserve, report.totalBytes, report.limitBytes, pendingBytes)
+        val plan = planAutomaticDownloads(candidates, counts, seen + activeUrls, prefs.getInt("auto_max_per_podcast", 0).coerceIn(0, 30), budget)
+        var requested = 0
+        var failed = 0
+        plan.selected.forEach { item ->
+            try {
+                EpisodeDownloads.enqueue(applicationContext, item.id, item.url, item.title, item.podcast)
+                seen += item.url; requested++
+            } catch (failure: Exception) { if (failure is CancellationException) throw failure; failed++ }
+        }
+        prefs.edit().putString("download_status", "$requested descargas solicitadas · ${plan.capped} por máximo por podcast · ${plan.spaceLimited} por espacio" + if (failed > 0) " · $failed no se pudieron solicitar" else "").apply()
         seenPrefs.edit().putString("urls_ordered", JSONArray(seen.toList().takeLast(500)).toString()).remove("urls").apply()
     }
 

@@ -56,6 +56,7 @@ class KansoPlaybackService : MediaLibraryService() {
     private var restored = false
     private lateinit var sourceResolver: OfflineAudioResolver
     private var resolvedSource: Pair<String, Boolean>? = null
+    private var retryAttempt = 0
     private var sleepAt = 0L
     private var currentEpisodeId: String? = null
     private val sleepRunnable = Runnable { active.pause(); clearSleepTimer() }
@@ -161,7 +162,14 @@ class KansoPlaybackService : MediaLibraryService() {
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(30_000)
         player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(ResolvingDataSource.Factory(DefaultDataSource.Factory(this, http), sourceResolver)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(ResolvingDataSource.Factory(DefaultDataSource.Factory(this, http), sourceResolver))
+                .setLoadErrorHandlingPolicy(PodcastLoadErrorPolicy { attempt ->
+                    handler.post {
+                        if (::session.isInitialized && active === player && player.playWhenReady && player.playbackState == Player.STATE_BUFFERING) {
+                            retryAttempt = attempt; publishExtras()
+                        }
+                    }
+                }))
             .setAudioAttributes(AudioAttributes.Builder().setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).setUsage(C.USAGE_MEDIA).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .setSeekBackIncrementMs(SKIP_MS).setSeekForwardIncrementMs(SKIP_MS)
@@ -177,6 +185,7 @@ class KansoPlaybackService : MediaLibraryService() {
 
     private val listener = object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady) { retryAttempt = 0; publishExtras() }
                 if (playWhenReady && active.playbackState == Player.STATE_IDLE && active.mediaItemCount > 0) active.prepare()
             }
             override fun onEvents(player: Player, events: Player.Events) {
@@ -196,6 +205,7 @@ class KansoPlaybackService : MediaLibraryService() {
             }
             override fun onAudioSessionIdChanged(audioSessionId: Int) { applyEffects() }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                retryAttempt = 0
                 val previous = currentEpisodeId
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && previous != null) markFinished(previous)
                 currentEpisodeId = mediaItem?.mediaId
@@ -203,6 +213,7 @@ class KansoPlaybackService : MediaLibraryService() {
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && player.pauseAtEndOfMediaItems) clearSleepTimer()
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState != Player.STATE_BUFFERING) { retryAttempt = 0; publishExtras() }
                 if (playbackState == Player.STATE_ENDED) { currentEpisodeId?.let(::markFinished); if (player.pauseAtEndOfMediaItems) clearSleepTimer() }
             }
     }
@@ -320,6 +331,7 @@ class KansoPlaybackService : MediaLibraryService() {
             putLong(EXTRA_SLEEP_AT, sleepAt); putBoolean(EXTRA_SLEEP_END_OF_EPISODE, player.pauseAtEndOfMediaItems)
             putBoolean(EXTRA_TRIM_SILENCE, prefs.getBoolean("trim_silence", false)); putInt(EXTRA_BOOST, prefs.getInt("boost", 0))
             putBoolean(EXTRA_CASTING, session.player !== player)
+            putInt("retry_attempt", retryAttempt)
             putBoolean("local_source", active === player && (active.currentMediaItem?.localConfiguration?.uri?.scheme == "file" ||
                 resolvedSource?.let { it.first == active.currentMediaItem?.mediaId && it.second } == true))
         })
@@ -332,7 +344,13 @@ class KansoPlaybackService : MediaLibraryService() {
         if (uri.isBlank()) null else QueueEntry(index, item.mediaId, uri, item.mediaMetadata.title?.toString().orEmpty(), item.mediaMetadata.artist?.toString().orEmpty(), item.mediaMetadata.artworkUri?.toString())
     }.mapIndexed { i, e -> e.copy(position = i) }
 
-    private fun persistQueue() { val items = snapshotQueue(); scope.launch { repo.replaceQueue(items) } }
+    private fun persistQueue() {
+        val items = snapshotQueue()
+        val origins = getSharedPreferences("queue_origins", MODE_PRIVATE)
+        val kept = origins.getStringSet("automatic", emptySet()).orEmpty().intersect(items.map { it.episodeId }.toSet())
+        origins.edit().putStringSet("automatic", kept).apply()
+        scope.launch { repo.replaceQueue(items) }
+    }
 
     private fun persistSession() {
         getSharedPreferences("playback_session", MODE_PRIVATE).edit()
@@ -382,6 +400,8 @@ class KansoPlaybackService : MediaLibraryService() {
         val plan = com.kanso.podcast.data.planAutoQueue(queued, pending.map { rows[it.episodeId]?.episode to it.atStart })
         fun item(id: String) = rows[id]!!.let { episodeItem(it.episode, it.podcastTitle, it.podcastArtwork) }
         if (!plan.isEmpty) {
+            val origins = getSharedPreferences("queue_origins", MODE_PRIVATE)
+            origins.edit().putStringSet("automatic", origins.getStringSet("automatic", emptySet()).orEmpty() + plan.next + plan.last).apply()
             val wasEmpty = active.mediaItemCount == 0
             val at = if (wasEmpty) 0 else active.currentMediaItemIndex + 1
             active.addMediaItems(at, plan.next.map(::item))

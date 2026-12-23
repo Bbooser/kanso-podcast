@@ -64,7 +64,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 
-internal data class QueueItem(val id: String, val title: String, val podcast: String, val artwork: String?)
+internal data class QueueItem(val id: String, val title: String, val podcast: String, val artwork: String?, val automatic: Boolean = false)
 internal data class ActionFeedback(val message: String, val undo: (() -> Unit)? = null)
 
 internal val SPEEDS = listOf(0.8f, 1f, 1.2f, 1.5f, 1.8f, 2f, 2.5f, 3f)
@@ -81,6 +81,10 @@ internal class PlayerConnection(private val context: Context) {
     var title by mutableStateOf("")
     var podcast by mutableStateOf("")
     var playing by mutableStateOf(false)
+    var wantsPlayback by mutableStateOf(false)
+    var retryAttempt by mutableIntStateOf(0)
+    val pauseAvailable get() = error == null && (playing || wantsPlayback || preparing)
+    val transportLabel get() = if (error != null) "Reintentar" else if (pauseAvailable) "Pausar" else "Reproducir"
     var episodeId by mutableStateOf("")
     var artwork by mutableStateOf<String?>(null)
     var position by mutableLongStateOf(0L)
@@ -280,7 +284,10 @@ internal class PlayerConnection(private val context: Context) {
         val pos = controller?.currentPosition ?: position
         scope.launch { repo.addBookmark(id, pos, "Marcador en ${formatTime(pos)}") }
     }
-    fun toggle() { controller?.let { if (it.playWhenReady && it.playerError == null) { sourceRequest++; preparing = false; it.pause() } else resumeWithFreshSource() } }
+    fun toggle() {
+        if (pauseAvailable) { sourceRequest++; pending = null; preparing = false; controller?.pause() }
+        else resumeWithFreshSource()
+    }
     private fun resumeWithFreshSource() {
         val c = controller ?: return
         val request = ++sourceRequest
@@ -309,6 +316,7 @@ internal class PlayerConnection(private val context: Context) {
     fun cycleSpeed() { speed = SPEEDS.firstOrNull { it > speed + 0.01f } ?: SPEEDS.first(); controller?.setPlaybackSpeed(speed) }
     fun setSleepTimer(minutes: Int) { controller?.sendCustomCommand(SessionCommand(KansoPlaybackService.COMMAND_SLEEP_TIMER, Bundle.EMPTY), Bundle().apply { putInt(KansoPlaybackService.ARG_MINUTES, minutes) }) }
     fun readSleepExtras(extras: Bundle) {
+        retryAttempt = extras.getInt("retry_attempt", 0)
         localSource = extras.getBoolean("local_source", false)
         sleepAt = extras.getLong(KansoPlaybackService.EXTRA_SLEEP_AT, 0L); sleepEndOfEpisode = extras.getBoolean(KansoPlaybackService.EXTRA_SLEEP_END_OF_EPISODE, false)
         trimSilence = extras.getBoolean(KansoPlaybackService.EXTRA_TRIM_SILENCE, false); boost = extras.getInt(KansoPlaybackService.EXTRA_BOOST, 0)
@@ -318,15 +326,18 @@ internal class PlayerConnection(private val context: Context) {
 
     fun attach(c: MediaController) {
         controller = c
-        fun syncQueue() { currentIndex = c.currentMediaItemIndex.coerceAtLeast(0); queue.clear(); for (i in 0 until c.mediaItemCount) { val item = c.getMediaItemAt(i); queue.add(QueueItem(item.mediaId, item.mediaMetadata.title?.toString().orEmpty(), item.mediaMetadata.artist?.toString().orEmpty(), item.mediaMetadata.artworkUri?.toString())) } }
+        fun syncQueue() { val automatic = context.getSharedPreferences("queue_origins", 0).getStringSet("automatic", emptySet()).orEmpty(); currentIndex = c.currentMediaItemIndex.coerceAtLeast(0); queue.clear(); for (i in 0 until c.mediaItemCount) { val item = c.getMediaItemAt(i); queue.add(QueueItem(item.mediaId, item.mediaMetadata.title?.toString().orEmpty(), item.mediaMetadata.artist?.toString().orEmpty(), item.mediaMetadata.artworkUri?.toString(), item.mediaId in automatic)) } }
         fun syncMetadata() { c.currentMediaItem?.let { item -> title = item.mediaMetadata.title?.toString().orEmpty(); podcast = item.mediaMetadata.artist?.toString().orEmpty(); artwork = item.mediaMetadata.artworkUri?.toString(); episodeId = item.mediaId
             localSource = item.localConfiguration?.uri?.scheme == "file"
         } }
         syncQueue(); syncMetadata(); playing = c.isPlaying; speed = c.playbackParameters.speed; readSleepExtras(c.sessionExtras)
         buffering = c.playbackState == Player.STATE_BUFFERING
+        wantsPlayback = c.playWhenReady
+        error = c.playerError?.let { "No se pudo cargar el audio. Toca Reintentar." }
         pending?.let { (e, t, a, start) -> pending = null; play(e, t, a, start) }
         c.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) { buffering = state == Player.STATE_BUFFERING; if (state == Player.STATE_READY) preparing = false }
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { wantsPlayback = playWhenReady }
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying; context.getSharedPreferences("now_playing", 0).edit().putBoolean("is_playing", isPlaying).apply(); scope.launch(Dispatchers.IO) { KansoWidget().updateAll(context) } }
             override fun onMediaMetadataChanged(metadata: MediaMetadata) { syncMetadata(); syncQueue() }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { syncMetadata(); syncQueue() }
