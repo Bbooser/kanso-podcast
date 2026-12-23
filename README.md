@@ -1,4 +1,4 @@
-# Kanso Podcast 0.4.16
+# Kanso Podcast 0.4.17
 Una experiencia de podcast serena: menos mantenimiento, más escucha.
 
 App Android nativa en Kotlin + Jetpack Compose (Material 3), minSdk 26, targetSdk 36.
@@ -41,6 +41,14 @@ Se permite HTTP en claro (vía `res/xml/network_security_config.xml`) solo porqu
 
 ## Compilar
 JDK 17+ (probado con 21) y Android SDK 36: `./gradlew assembleDebug`.
+
+## Novedades 0.4.17
+
+- Buscar descargas por título o podcast, combinando palabras sin distinguir mayúsculas o acentos y manteniendo filtros de estado.
+- Resumen de episodios siguientes y duración aproximada; indica cuándo hay episodios sin duración conocida.
+- Deshacer acciones de cola por lotes si la cola no ha cambiado ni avanzó a otro episodio. Archivar/restaurar un lote ofrece Deshacer para recuperar el estado anterior.
+- Pruebas de búsqueda y duración aproximada.
+- `versionName 0.4.17`, `versionCode 35`.
 
 ## Novedades 0.4.16
 

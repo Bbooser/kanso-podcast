@@ -70,12 +70,14 @@ private enum class DownloadFilter(val label: String) { All("Todas"), Ready("List
     var downloads by remember { mutableStateOf(emptyList<LocalDownload>()) }
     var loading by remember { mutableStateOf(true) }
     var filter by rememberSaveable { mutableStateOf(DownloadFilter.All) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var podcastTitles by remember { mutableStateOf(emptyMap<Long, String>()) }
     val visible = downloads.filter { d -> when (filter) {
         DownloadFilter.All -> true
         DownloadFilter.Ready -> d.available
         DownloadFilter.Failed -> d.status == DownloadManager.STATUS_FAILED || (d.status == DownloadManager.STATUS_SUCCESSFUL && !d.available)
         DownloadFilter.Active -> d.status in listOf(DownloadManager.STATUS_PENDING, DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PAUSED)
-    } }
+    } && matchesDownload(query, d.title, podcastTitles[d.id].orEmpty()) }
     var pendingRemoval by remember { mutableStateOf<LocalDownload?>(null) }
     pendingRemoval?.let { download ->
         AlertDialog(onDismissRequest = { pendingRemoval = null },
@@ -88,9 +90,14 @@ private enum class DownloadFilter(val label: String) { All("Todas"), Ready("List
             dismissButton = { TextButton(onClick = { pendingRemoval = null }) { Text("Conservar") } })
     }
     // Light polling while something is in flight, so progress moves without a manual refresh.
-    LaunchedEffect(Unit) { while (true) { downloads = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { queryDownloads(context) }; loading = false; delay(if (downloads.any { it.status == DownloadManager.STATUS_RUNNING || it.status == DownloadManager.STATUS_PENDING }) 1_500 else 3_000) } }
+    LaunchedEffect(Unit) { while (true) {
+        podcastTitles = repo.downloadRows().associate { it.download.downloadId to it.podcastTitle.orEmpty() }
+        downloads = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { queryDownloads(context) }; loading = false
+        delay(if (downloads.any { it.status == DownloadManager.STATUS_RUNNING || it.status == DownloadManager.STATUS_PENDING }) 1_500 else 3_000)
+    } }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(Kanso.screenPadding), verticalArrangement = Arrangement.spacedBy(Kanso.itemGap)) {
         item { ScreenHeader("Descargas", "Tus episodios, listos sin conexión.", onBack = onBack) { IconButton(onClick = { downloads = queryDownloads(context) }) { Icon(Icons.Outlined.Refresh, "Actualizar") } } }
+        item { OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Buscar título o podcast") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, trailingIcon = { if (query.isNotBlank()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "Borrar búsqueda") } }) }
         item { LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(DownloadFilter.entries) { choice -> FilterChip(selected = filter == choice, onClick = { filter = choice }, label = { Text(choice.label) }) }
         } }
@@ -105,6 +112,7 @@ private enum class DownloadFilter(val label: String) { All("Todas"), Ready("List
                 Spacer(Modifier.width(Kanso.itemGap))
                 Column(Modifier.weight(1f)) {
                     Text(d.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    podcastTitles[d.id]?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     Text(downloadStatus(d), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(.55f))
                     Text(downloadSizeLabel(d.downloaded, d.total), style = MaterialTheme.typography.bodySmall)
                     if (d.status == DownloadManager.STATUS_RUNNING && d.total > 0) LinearProgressIndicator(progress = { d.downloaded.toFloat() / d.total }, Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(2.dp)), color = MaterialTheme.colorScheme.secondary)

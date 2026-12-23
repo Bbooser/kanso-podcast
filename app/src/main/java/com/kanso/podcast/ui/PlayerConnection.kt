@@ -156,6 +156,8 @@ internal class PlayerConnection(private val context: Context) {
         val c = controller ?: return
         scope.launch {
             val items = rows.distinctBy { it.episode.id }.map { mediaItemFor(it.episode, it.podcastTitle.orEmpty(), it.podcastArtwork) }
+            val before = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
+            val anchor = c.currentMediaItem?.mediaId
             var placed = 0
             for (item in items) {
                 val existing = (0 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId == item.mediaId }
@@ -170,7 +172,19 @@ internal class PlayerConnection(private val context: Context) {
                 }
             }
             if (c.mediaItemCount > 0 && c.playbackState == Player.STATE_IDLE) c.prepare()
-            notifyAction(if (next) "$placed episodios colocados a continuación" else "$placed episodios nuevos añadidos al final")
+            val after = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
+            notifyAction(if (next) "$placed episodios colocados a continuación" else "$placed episodios nuevos añadidos al final") {
+                val live = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
+                val sameAnchor = c.currentMediaItem?.mediaId == anchor || (anchor == null && !c.playWhenReady)
+                if (live != after || !sameAnchor) notifyAction("La cola cambió; no se deshizo el lote para conservar la reproducción")
+                else {
+                    for (index in c.mediaItemCount - 1 downTo 0) if (c.getMediaItemAt(index).mediaId !in before) c.removeMediaItem(index)
+                    before.forEachIndexed { target, id ->
+                        val source = (0 until c.mediaItemCount).first { c.getMediaItemAt(it).mediaId == id }
+                        if (source != target) c.moveMediaItem(source, target)
+                    }
+                }
+            }
         }
     }
 

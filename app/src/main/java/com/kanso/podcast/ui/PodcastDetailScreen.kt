@@ -127,7 +127,17 @@ internal class PodcastViewModel(app: android.app.Application) : AndroidViewModel
                         DropdownMenuItem(text = { Text("Reproducir siguientes") }, enabled = player.controller != null, onClick = { batchMenu = false; player.enqueueBatch(rows, true); selection = null })
                         DropdownMenuItem(text = { Text("Agregar al final de la cola") }, enabled = player.controller != null, onClick = { batchMenu = false; player.enqueueBatch(rows, false); selection = null })
                         if (!showArchived) DropdownMenuItem(text = { Text("Marcar como escuchados") }, onClick = { batchMenu = false; vm.bulk(sel, null, markListened = true); selection = null })
-                        DropdownMenuItem(text = { Text(if (showArchived) "Desarchivar" else "Archivar") }, onClick = { batchMenu = false; vm.bulk(sel, !showArchived, false); selection = null })
+                        DropdownMenuItem(text = { Text(if (showArchived) "Desarchivar" else "Archivar") }, onClick = {
+                            batchMenu = false; selection = null
+                            val archive = !showArchived
+                            val repo = KansoRepository.get(context)
+                            player.scope.launch {
+                                repo.bulkEpisodes(picked.map { it.id }, archive, false)
+                                player.notifyAction(if (archive) "${picked.size} episodios archivados" else "${picked.size} episodios restaurados") {
+                                    player.scope.launch { picked.forEach { repo.setArchived(it.id, it.archived) } }
+                                }
+                            }
+                        })
                     }
                 }
             }

@@ -57,6 +57,12 @@ import androidx.compose.ui.zIndex
 /** "A continuación": the current episode plus the queue, reorderable by dragging the handle. */
 @Composable internal fun UpNextScreen(player: PlayerConnection, onOpenPlayer: () -> Unit, onDiscover: () -> Unit, modifier: Modifier) {
     val upNext = player.upNext
+    val context = LocalContext.current
+    var durationSummary by remember { mutableStateOf("Calculando duración…") }
+    LaunchedEffect(upNext.map { it.id }) {
+        val repo = KansoRepository.get(context)
+        durationSummary = queueDurationLabel(upNext.map { repo.episode(it.id)?.duration.orEmpty() })
+    }
     var confirmClear by remember { mutableStateOf(false) }
     if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
         title = { Text("¿Vaciar la cola?") }, text = { Text("Se quitarán los episodios siguientes. El episodio actual seguirá disponible.") },
@@ -74,6 +80,7 @@ import androidx.compose.ui.zIndex
             CastButton(player)
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Kanso.screenPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (upNext.isNotEmpty()) item { Text("${upNext.size} episodios siguientes · $durationSummary", style = MaterialTheme.typography.bodyMedium) }
             if (player.title.isNotBlank()) item {
                 Row(Modifier.fillMaxWidth().clip(Kanso.card).background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = onOpenPlayer).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Artwork(player.artwork, player.title, 56.dp, RoundedCornerShape(10.dp)); Spacer(Modifier.width(12.dp))
