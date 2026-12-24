@@ -176,7 +176,6 @@ internal class PodcastViewModel(app: android.app.Application) : AndroidViewModel
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (subscription == null) Button(onClick = { vm.subscribe() }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("Seguir") }
                 else FilledTonalButton(onClick = { settings = true }) { Icon(Icons.Outlined.Tune, null); Spacer(Modifier.width(6.dp)); Text("Ajustes") }
-                if (sel == null && visible.isNotEmpty()) TextButton(onClick = { selection = emptySet() }) { Text("Seleccionar") }
                 Spacer(Modifier.weight(1f))
                 subscription?.let { sub -> IconButton(onClick = { vm.toggleFavorite() }) {
                     Icon(if (sub.isFavorite) Icons.Default.Star else Icons.Outlined.StarBorder, if (sub.isFavorite) "Quitar de favoritos" else "Marcar como favorito", tint = MaterialTheme.colorScheme.secondary)
@@ -185,6 +184,15 @@ internal class PodcastViewModel(app: android.app.Application) : AndroidViewModel
             }
         }
         if (!showArchived) item { SectionLabel("Episodios", if (episodes.isEmpty()) null else "${visible.size}") }
+        if (sel == null) stickyHeader(key = "select_episodes") {
+            Surface(color = MaterialTheme.colorScheme.background) {
+                OutlinedButton(onClick = { selected = null; selection = emptySet() }, enabled = visible.isNotEmpty(), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Icon(Icons.Outlined.Checklist, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Seleccionar varios episodios")
+                }
+            }
+        }
         item {
             OutlinedTextField(episodeQuery, { episodeQuery = it }, Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text("Buscar en este podcast") }, placeholder = { Text("Título o descripción") },
@@ -204,10 +212,9 @@ internal class PodcastViewModel(app: android.app.Application) : AndroidViewModel
             TextButton(onClick = { showArchived = true }) { Icon(Icons.Outlined.Inventory2, null); Spacer(Modifier.width(6.dp)); Text("Archivados y escuchados · $archivedCount") }
         }
         if (showArchived && visible.isEmpty() && episodeQuery.isBlank() && !onlyDownloads) item { Text("No hay episodios archivados ni escuchados.", color = MaterialTheme.colorScheme.onSurface.copy(.55f)) }
-        if (showArchived && visible.isNotEmpty() && sel == null) item { TextButton(onClick = { selection = emptySet() }) { Text("Seleccionar varios") } }
         episodeRows(visible.map { EpisodeRow(it, podcast.title, podcast.artworkUrl, podcast.author) }, player, downloaded,
             onSelect = { id -> val cur = selection; if (cur != null) selection = if (id in cur) cur - id else cur + id else selected = id }, showArtwork = false,
-            onLongSelect = { id -> selected = id }, selection = sel)
+            onLongSelect = { id -> selected = null; val current = selection; selection = if (current == null) setOf(id) else if (id in current) current - id else current + id }, selection = sel)
     }
 }
 

@@ -107,16 +107,13 @@ private sealed interface Overlay {
             }
         }
     ) { padding ->
-        val m = Modifier.padding(padding)
+        Box(Modifier.padding(padding).fillMaxSize()) {
+        val m = Modifier.fillMaxSize()
         val pop: () -> Unit = { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
         val top = stack.lastOrNull()
-        if (showPlayer) Box(m.fillMaxSize()) {
-            // Library is revealed under the moving player rather than a blank screen.
-            PodcastsScreen(player, openPodcast, onOpenFolder = { go(Section.Podcasts); push(Overlay.Folder(it)) },
-                onDiscover = { go(Section.Discover) }, Modifier.fillMaxSize(), onSearch = { go(Section.Podcasts); push(Overlay.Search) }, onDownloads = { go(Section.Podcasts); push(Overlay.Page(ProfilePage.Downloads)) })
-            NowPlayingScreen(player, onBack = { showPlayer = false }, Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), onLibrary = { go(Section.Podcasts) })
-        }
-        else when (top) {
+        // Keep the originating screen composed beneath the player, including its filters,
+        // selection and scroll. Closing the player never changes the navigation stack.
+        when (top) {
             is Overlay.Podcast -> PodcastDetailScreen(top.podcast, player, onBack = pop, m)
             is Overlay.Folder -> PodcastsScreen(player, openPodcast, onOpenFolder = { push(Overlay.Folder(it)) }, onDiscover = { go(Section.Discover) }, m, folder = top.name, onBack = pop, onSearch = { push(Overlay.Search) }, onDownloads = { push(Overlay.Page(ProfilePage.Downloads)) })
             Overlay.Search -> LibrarySearchScreen(player, onBack = pop, onOpenPodcast = openPodcast, onDiscover = { go(Section.Discover) }, m)
@@ -135,6 +132,13 @@ private sealed interface Overlay {
                 Section.UpNext -> UpNextScreen(player, onOpenPlayer = { showPlayer = true }, onDiscover = { go(Section.Discover) }, m)
                 Section.Profile -> ProfileScreen(onOpen = { push(Overlay.Page(it)) }, m)
             } }
+        }
+        if (showPlayer) {
+            NowPlayingScreen(player, onBack = { showPlayer = false }, Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+        }
+        // Registered after the underlying screen so its selection handler cannot pop
+        // the podcast or folder while the full player is visible.
+        BackHandler(enabled = showPlayer) { showPlayer = false }
         }
     }
 }

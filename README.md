@@ -1,4 +1,4 @@
-# Kanso Podcast 0.4.22
+# Kanso Podcast 0.4.23
 Una experiencia de podcast serena: menos mantenimiento, más escucha.
 
 App Android nativa en Kotlin + Jetpack Compose (Material 3), minSdk 26, targetSdk 36.
@@ -41,6 +41,12 @@ Se permite HTTP en claro (vía `res/xml/network_security_config.xml`) solo porqu
 
 ## Compilar
 JDK 17+ (probado con 21) y Android SDK 36: `./gradlew assembleDebug`.
+
+## Novedades 0.4.23
+- Botón de ancho completo «Seleccionar varios episodios», fijo al desplazar la lista y disponible también en archivados. Mantener pulsado un episodio inicia la selección múltiple.
+- Atrás, la flecha del reproductor y deslizarlo hacia abajo cierran Now Playing y regresan a su pantalla de origen.
+- La pantalla de origen permanece debajo del reproductor, conservando selección, filtros y posición de desplazamiento; ya no se sustituye por la biblioteca principal.
+- `versionName 0.4.23`, `versionCode 41`.
 
 ## Novedades 0.4.22
 - Reintentos de audio ante fallos transitorios de red y HTTP 408/429/500/502/503/504: hasta tres, con espera de 1, 2 y 4 segundos; ExoPlayer conserva la posición y la cola.

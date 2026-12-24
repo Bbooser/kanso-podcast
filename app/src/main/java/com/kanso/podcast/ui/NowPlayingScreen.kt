@@ -140,7 +140,7 @@ internal class NowPlayingViewModel(app: android.app.Application) : AndroidViewMo
 
 private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capítulos"), Transcript("Transcripción"), Bookmarks("Marcadores") }
 
-@Composable internal fun NowPlayingScreen(player: PlayerConnection, onBack: () -> Unit, modifier: Modifier, onLibrary: () -> Unit = onBack, vm: NowPlayingViewModel = viewModel()) {
+@Composable internal fun NowPlayingScreen(player: PlayerConnection, onBack: () -> Unit, modifier: Modifier, vm: NowPlayingViewModel = viewModel()) {
     LaunchedEffect(player.episodeId) { vm.load(player.episodeId) }
     val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
     var timerMenu by remember { mutableStateOf(false) }
@@ -148,7 +148,7 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
     var dragging by remember { mutableStateOf<Float?>(null) }
     var tab by remember { mutableStateOf(PlayerTab.Queue) }
     var sheet by rememberSaveable { mutableStateOf(false) }
-    val libraryAction by rememberUpdatedState(onLibrary)
+    val closePlayer by rememberUpdatedState(onBack)
     val motion = remember { Animatable(0f) }
     val motionScope = rememberCoroutineScope()
     var transitioning by remember { mutableStateOf(false) }
@@ -173,7 +173,7 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
                         try {
                             if (action == PlayerSwipe.Library) {
                                 motion.animateTo(size.height.toFloat(), tween(220))
-                                libraryAction()
+                                closePlayer()
                             } else {
                                 if (action == PlayerSwipe.Queue) { tab = PlayerTab.Queue; sheet = true }
                                 motion.animateTo(0f, spring(dampingRatio = .8f))
@@ -236,7 +236,7 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
         }
         val header: @Composable () -> Unit = {
             Box(Modifier.fillMaxWidth()) {
-                IconButton(onClick = onLibrary, Modifier.align(Alignment.CenterStart)) { Icon(Icons.Default.KeyboardArrowDown, "Volver a la biblioteca") }
+                IconButton(onClick = onBack, Modifier.align(Alignment.CenterStart)) { Icon(Icons.Default.KeyboardArrowDown, "Cerrar reproductor y volver") }
                 Text(if (player.casting) "CHROMECAST" else if (player.error != null) "NO SE PUDO CARGAR" else if (player.retryAttempt > 0) "RECONECTANDO" else if (player.preparing || player.buffering) "CARGANDO" else if (player.playing) "REPRODUCIENDO" else "EN PAUSA", Modifier.align(Alignment.Center), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                 Row(Modifier.align(Alignment.CenterEnd)) {
                     IconButton(onClick = ::shareEpisode) { Icon(Icons.Default.Share, "Compartir episodio desde el minuto actual") }
