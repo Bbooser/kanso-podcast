@@ -15,6 +15,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
 
 internal data class DownloadRetrySummary(val requested: Int, val skipped: Int, val failed: Int)
+internal data class DownloadCancelSummary(val cancelled: Int, val skipped: Int, val failed: Int)
 
 /** Single place for download naming, enqueueing and lookup, shared by the UI and the worker. */
 object EpisodeDownloads {
@@ -135,6 +136,28 @@ object EpisodeDownloads {
             } catch (failure: Exception) { if (failure is CancellationException) throw failure; failed++ }
         }
         return DownloadRetrySummary(requested, skipped, failed)
+    }
+
+    /** Recheck Android's state after confirmation; complete files are never batch-deleted. */
+    internal suspend fun cancelActive(context: Context, ids: List<Long>): DownloadCancelSummary = withContext(Dispatchers.IO) {
+        var cancelled = 0; var skipped = 0; var failed = 0
+        val repo = KansoRepository.get(context)
+        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        ids.distinct().forEach { id ->
+            try {
+                val removed = enqueueLock.withLock {
+                    if (repo.downloadById(id) == null) return@withLock false
+                    val status = manager.query(DownloadManager.Query().setFilterById(id)).use { c ->
+                        if (c.moveToFirst()) c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) else 0
+                    }
+                    if (status !in listOf(DownloadManager.STATUS_PENDING, DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PAUSED)) return@withLock false
+                    withContext(NonCancellable) { manager.remove(id); repo.removeDownload(id) }
+                    true
+                }
+                if (removed) cancelled++ else skipped++
+            } catch (failure: Exception) { if (failure is CancellationException) throw failure; failed++ }
+        }
+        DownloadCancelSummary(cancelled, skipped, failed)
     }
 
     suspend fun remove(context: Context, downloadId: Long) = withContext(Dispatchers.IO) { enqueueLock.withLock {

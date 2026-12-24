@@ -86,19 +86,7 @@ import androidx.compose.ui.zIndex
             if (upNext.isNotEmpty() && selected == null) TextButton(onClick = { confirmClear = true }) { Text("Vaciar") }
             CastButton(player)
         }
-        if (upNext.isNotEmpty() && selected == null) OutlinedButton(onClick = { selection = emptySet() }, modifier = Modifier.fillMaxWidth().padding(horizontal = Kanso.screenPadding)) { Text("Seleccionar varios de la cola") }
-        if (selected != null) Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { selection = null }) { Icon(Icons.Default.Close, "Salir de selección de la cola") }
-                Text("${selected.size} seleccionados", Modifier.weight(1f))
-                TextButton(onClick = { selection = if (selected.size == upNext.size) emptySet() else upNext.map { it.id }.toSet() }) { Text(if (selected.size == upNext.size) "Ninguno" else "Todos") }
-            }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Siguientes" to com.kanso.podcast.data.QueueBulkEdit.NEXT, "Al final" to com.kanso.podcast.data.QueueBulkEdit.LAST, "Quitar" to com.kanso.podcast.data.QueueBulkEdit.REMOVE).forEach { (label, action) ->
-                    TextButton(enabled = selected.isNotEmpty() && player.controller != null, onClick = { player.editQueued(selected, action); selection = null }) { Text(label) }
-                }
-            }
-        }
+        QueueSelectionControls(player, upNext, selected, { selection = it }, Modifier.padding(horizontal = Kanso.screenPadding))
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Kanso.screenPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { SavedListeningSessions(player) }
             if (upNext.isNotEmpty()) item { Text("${upNext.size} episodios siguientes · $durationSummary", style = MaterialTheme.typography.bodyMedium) }

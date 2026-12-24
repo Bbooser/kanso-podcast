@@ -92,4 +92,40 @@ class DownloadDeduplicationTest {
             (1..3).forEach { index -> KansoRepository.get(context).downloadFor("bulk-retry-$index")?.let { EpisodeDownloads.remove(context, it.downloadId) } }
         }
     }
+
+    @Test fun bulkCancelRemovesOnlyActiveRequestsAndPreservesCompletedAndFailedOnes() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val ids = (1..5).map { index -> EpisodeDownloads.enqueue(context, "bulk-cancel-$index", "https://example.com/cancel$index.mp3", "Episode $index", null) }
+        val statuses = listOf(DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PAUSED, DownloadManager.STATUS_SUCCESSFUL, DownloadManager.STATUS_FAILED, DownloadManager.STATUS_PENDING)
+        ids.forEachIndexed { index, id -> Shadow.extract<ShadowRequest>(Shadows.shadowOf(manager).getRequest(id)).setStatus(statuses[index]) }
+        try {
+            val result = EpisodeDownloads.cancelActive(context, ids + ids.first())
+            assertEquals(3, result.cancelled)
+            assertEquals(2, result.skipped)
+            assertEquals(0, result.failed)
+            assertEquals(2, Shadows.shadowOf(manager).requestCount)
+            assertEquals(ids[2], KansoRepository.get(context).downloadFor("bulk-cancel-3")!!.downloadId)
+            assertEquals(ids[3], KansoRepository.get(context).downloadFor("bulk-cancel-4")!!.downloadId)
+            assertTrue(KansoRepository.get(context).downloadFor("bulk-cancel-1") == null)
+        } finally {
+            (1..5).forEach { index -> KansoRepository.get(context).downloadFor("bulk-cancel-$index")?.let { EpisodeDownloads.remove(context, it.downloadId) } }
+        }
+    }
+
+    @Test fun cancelSkipsADownloadThatCompletedAfterItWasSelected() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val id = EpisodeDownloads.enqueue(context, "finished-before-cancel", "https://example.com/finished.mp3", "Finished", null)
+        val request = Shadow.extract<ShadowRequest>(Shadows.shadowOf(manager).getRequest(id))
+        request.setStatus(DownloadManager.STATUS_RUNNING)
+        val selected = listOf(id)
+        request.setStatus(DownloadManager.STATUS_SUCCESSFUL)
+        try {
+            val result = EpisodeDownloads.cancelActive(context, selected)
+            assertEquals(0, result.cancelled)
+            assertEquals(1, result.skipped)
+            assertEquals(id, KansoRepository.get(context).downloadFor("finished-before-cancel")!!.downloadId)
+        } finally { EpisodeDownloads.remove(context, id) }
+    }
 }
