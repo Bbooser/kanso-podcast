@@ -44,6 +44,8 @@ class DownloadDeduplicationTest {
     @Test fun repeatedRetryDoesNotCreateOrphanDownloads() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val id = EpisodeDownloads.enqueue(context, "retry-test", "https://example.com/retry.mp3", "Retry", null)
+        val request = Shadows.shadowOf(context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).getRequest(id)
+        Shadow.extract<ShadowRequest>(request).setStatus(DownloadManager.STATUS_FAILED)
         EpisodeDownloads.retry(context, id, "https://example.com/retry.mp3", "Retry")
         EpisodeDownloads.retry(context, id, "https://example.com/retry.mp3", "Retry")
         val replacement = KansoRepository.get(context).downloadFor("retry-test")!!
@@ -68,6 +70,26 @@ class DownloadDeduplicationTest {
             manager.query(DownloadManager.Query().setFilterById(ids.first())).use { cursor -> assertEquals(1, cursor.count) }
         } finally {
             ids.distinct().forEach { EpisodeDownloads.remove(context, it) }
+        }
+    }
+
+    @Test fun bulkRetryOnlyRestartsFailedDownloadsAndDeduplicatesRequests() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val ids = (1..3).map { index -> EpisodeDownloads.enqueue(context, "bulk-retry-$index", "https://example.com/$index.mp3", "Episode $index", null) }
+        ids.forEachIndexed { index, id ->
+            val request = Shadow.extract<ShadowRequest>(Shadows.shadowOf(manager).getRequest(id))
+            request.setStatus(if (index == 1) DownloadManager.STATUS_RUNNING else DownloadManager.STATUS_FAILED)
+        }
+        try {
+            val result = EpisodeDownloads.retryFailed(context, ids + ids.first())
+            assertEquals(2, result.requested)
+            assertEquals(1, result.skipped)
+            assertEquals(0, result.failed)
+            assertEquals(ids[1], KansoRepository.get(context).downloadFor("bulk-retry-2")!!.downloadId)
+            assertEquals(3, Shadows.shadowOf(manager).requestCount)
+        } finally {
+            (1..3).forEach { index -> KansoRepository.get(context).downloadFor("bulk-retry-$index")?.let { EpisodeDownloads.remove(context, it.downloadId) } }
         }
     }
 }

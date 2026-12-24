@@ -1,4 +1,4 @@
-# Kanso Podcast 0.4.24
+# Kanso Podcast 0.4.25
 Una experiencia de podcast serena: menos mantenimiento, más escucha.
 
 App Android nativa en Kotlin + Jetpack Compose (Material 3), minSdk 26, targetSdk 36.
@@ -41,6 +41,15 @@ Se permite HTTP en claro (vía `res/xml/network_security_config.xml`) solo porqu
 
 ## Compilar
 JDK 17+ (probado con 21) y Android SDK 36: `./gradlew assembleDebug`.
+
+## Novedades 0.4.25
+- Descargas y ficha de episodio comparten motivos concretos de fallo y espera: almacenamiento, Wi-Fi, pérdida de conexión, permiso del servidor, audio retirado y errores temporales.
+- Reintento de fallidas visibles con confirmación del número de solicitudes y respeto a los filtros. Se vuelven a comprobar los estados para no reiniciar descargas activas ni archivos completos.
+- Ajustes por podcast divididos en Escucha, Descargas y Organización. Descargas permite volver al ajuste general sin guardar una excepción involuntaria.
+- Guarda la posición al cambiar manualmente de episodio y pausar durante una carga. Cerrar el controlador durante el arranque no sobrescribe una sesión que aún se está restaurando.
+- Atrás cierra primero el reproductor incluso si la pantalla de origen tiene selección activa; los controles de esa pantalla quedan ocultos para accesibilidad mientras el reproductor está abierto.
+- `versionName 0.4.25`, `versionCode 43`.
+- Las pruebas físicas de llamadas, Bluetooth y escucha prolongada con pantalla apagada siguen pendientes; no se simulan con llamadas reales.
 
 ## Novedades 0.4.24
 - Acciones directas en la selección múltiple de episodios: descargar, siguientes, añadir al final y marcar escuchados. El menú conserva las acciones de archivado.

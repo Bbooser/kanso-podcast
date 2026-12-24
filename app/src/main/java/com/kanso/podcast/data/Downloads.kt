@@ -11,6 +11,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.CancellationException
+
+internal data class DownloadRetrySummary(val requested: Int, val skipped: Int, val failed: Int)
 
 /** Single place for download naming, enqueueing and lookup, shared by the UI and the worker. */
 object EpisodeDownloads {
@@ -105,14 +109,33 @@ object EpisodeDownloads {
     /** Re-enqueues a failed download keeping the same file name, so playback can find it later. */
     suspend fun retry(context: Context, downloadId: Long, sourceUrl: String, title: String) = withContext(Dispatchers.IO) { enqueueLock.withLock {
         val repo = KansoRepository.get(context)
-        val known = repo.downloadById(downloadId) ?: return@withLock
+        val known = repo.downloadById(downloadId) ?: return@withLock false
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        manager.remove(downloadId)
-        val name = known.fileName
-        val newId = manager.enqueue(request(context, sourceUrl, name, title, null))
-        // Keep the old database record if enqueue fails, so the user can retry again.
-        repo.recordDownload(known.copy(downloadId = newId))
+        val status = manager.query(DownloadManager.Query().setFilterById(downloadId)).use { c ->
+            if (c.moveToFirst()) c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) else 0
+        }
+        if (status in listOf(DownloadManager.STATUS_PENDING, DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PAUSED) ||
+            (status == DownloadManager.STATUS_SUCCESSFUL && localFile(context, known.episodeId) != null)) return@withLock false
+        withContext(NonCancellable) {
+            manager.remove(downloadId)
+            val newId = manager.enqueue(request(context, sourceUrl, known.fileName, title, null))
+            // A command already accepted by Android must remain tracked if its UI closes.
+            repo.recordDownload(known.copy(downloadId = newId))
+        }
+        true
     } }
+
+    internal suspend fun retryFailed(context: Context, ids: List<Long>): DownloadRetrySummary {
+        var requested = 0; var skipped = 0; var failed = 0
+        val repo = KansoRepository.get(context)
+        ids.distinct().forEach { id ->
+            try {
+                val known = repo.downloadById(id)
+                if (known == null || !retry(context, id, known.sourceUrl, known.title)) skipped++ else requested++
+            } catch (failure: Exception) { if (failure is CancellationException) throw failure; failed++ }
+        }
+        return DownloadRetrySummary(requested, skipped, failed)
+    }
 
     suspend fun remove(context: Context, downloadId: Long) = withContext(Dispatchers.IO) { enqueueLock.withLock {
         (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).remove(downloadId)

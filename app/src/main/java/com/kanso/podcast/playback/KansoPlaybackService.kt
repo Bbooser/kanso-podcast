@@ -185,7 +185,7 @@ class KansoPlaybackService : MediaLibraryService() {
 
     private val listener = object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                if (!playWhenReady) { retryAttempt = 0; publishExtras() }
+                if (!playWhenReady) { retryAttempt = 0; saveEpisodeProgress(); persistSession(); publishExtras() }
                 if (playWhenReady && active.playbackState == Player.STATE_IDLE && active.mediaItemCount > 0) active.prepare()
             }
             override fun onEvents(player: Player, events: Player.Events) {
@@ -204,6 +204,14 @@ class KansoPlaybackService : MediaLibraryService() {
                 if (isPlaying) handler.postDelayed(progressRunnable, TICK_MS)
             }
             override fun onAudioSessionIdChanged(audioSessionId: Int) { applyEffects() }
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                val oldId = oldPosition.mediaItem?.mediaId
+                if (oldId != null && oldId != newPosition.mediaItem?.mediaId &&
+                    reason != Player.DISCONTINUITY_REASON_AUTO_TRANSITION && oldId != outroHandledFor) {
+                    val position = oldPosition.positionMs.coerceAtLeast(0)
+                    scope.launch { repo.setProgress(oldId, position) }
+                } else if (reason == Player.DISCONTINUITY_REASON_SEEK) saveEpisodeProgress()
+            }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 retryAttempt = 0
                 val previous = currentEpisodeId
@@ -353,6 +361,8 @@ class KansoPlaybackService : MediaLibraryService() {
     }
 
     private fun persistSession() {
+        // A controller can close while Room is still restoring the previous session.
+        if (!restored && active.mediaItemCount == 0) return
         getSharedPreferences("playback_session", MODE_PRIVATE).edit()
             .putString("episode_id", active.currentMediaItem?.mediaId)
             .putInt("index", active.currentMediaItemIndex.coerceAtLeast(0))
@@ -383,6 +393,10 @@ class KansoPlaybackService : MediaLibraryService() {
                     // Play prepares it later, after refreshing the local source if necessary.
                 }
             }
+        }.getOrElse { failure ->
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            android.util.Log.e("KansoPlayer", "Could not restore playback; preserving the saved session", failure)
+            return
         }
         currentEpisodeId = player.currentMediaItem?.mediaId
         restored = true

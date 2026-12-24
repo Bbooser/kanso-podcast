@@ -72,7 +72,7 @@ internal class PodcastViewModel(app: android.app.Application) : AndroidViewModel
         viewModelScope.launch { repo.refresh(p).onFailure { error = if (episodes.value.isEmpty()) it.message ?: "No pudimos leer los episodios" else "Sin conexión: mostrando episodios guardados" }; refreshing = false }
     }
     fun subscribe() = viewModelScope.launch { podcast?.let { repo.subscribe(it) } }
-    fun setAutoDownload(count: Int) = viewModelScope.launch { podcast?.let { repo.setAutoDownloadCount(it.feedUrl, count) } }
+    fun setAutoDownload(count: Int?) = viewModelScope.launch { podcast?.let { repo.setAutoDownloadCount(it.feedUrl, count) } }
     fun toggleFavorite() = viewModelScope.launch { subscription.value?.let { repo.setPodcastFavorite(it.feedUrl, !it.isFavorite) } }
     fun setAutoArchive(value: Boolean?) = viewModelScope.launch { podcast?.let { repo.setPodcastAutoArchive(it.feedUrl, value) } }
     fun setAutoQueue(value: String?) = viewModelScope.launch { podcast?.let { repo.setPodcastAutoQueue(it.feedUrl, value) } }
@@ -235,9 +235,11 @@ private val PODCAST_SPEEDS = listOf(0.8f, 1f, 1.2f, 1.5f, 1.8f, 2f)
 
 /** Per-podcast settings: downloads, new-episode notifications, speed, skip intro/outro and episode order. */
 @OptIn(ExperimentalLayoutApi::class)
-@Composable private fun PodcastSettingsDialog(sub: PodcastEntity, context: Context, onDismiss: () -> Unit, onSave: (Int, Float?, Int, Int, String, Boolean, Boolean?, String?) -> Unit) {
+@Composable private fun PodcastSettingsDialog(sub: PodcastEntity, context: Context, onDismiss: () -> Unit, onSave: (Int?, Float?, Int, Int, String, Boolean, Boolean?, String?) -> Unit) {
     val global = remember { context.getSharedPreferences("automation", 0).getInt("download_count", 0) }
     var count by remember { mutableIntStateOf(sub.autoDownloadCount ?: global) }
+    var generalDownloads by remember { mutableStateOf(sub.autoDownloadCount == null) }
+    var section by rememberSaveable { mutableStateOf("Escucha") }
     var speed by remember { mutableStateOf(sub.playbackSpeed) }
     var intro by remember { mutableIntStateOf(sub.skipIntroSec) }
     var outro by remember { mutableIntStateOf(sub.skipOutroSec) }
@@ -251,6 +253,12 @@ private val PODCAST_SPEEDS = listOf(0.8f, 1f, 1.2f, 1.5f, 1.8f, 2f)
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(sub.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = muted)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Escucha", "Descargas", "Organización").forEach { label ->
+                        FilterChip(section == label, onClick = { section = label }, label = { Text(label) })
+                    }
+                }
+                if (section == "Descargas") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) { Text("Avisar de episodios nuevos", fontWeight = FontWeight.Medium); Text("Notificación al actualizar el feed", style = MaterialTheme.typography.bodySmall, color = muted) }
                     Switch(notify, { on ->
@@ -259,9 +267,17 @@ private val PODCAST_SPEEDS = listOf(0.8f, 1f, 1.2f, 1.5f, 1.8f, 2f)
                     })
                 }
                 HorizontalDivider()
-                Text(if (count == 0) "Descargas automáticas desactivadas" else "Descargar $count episodios nuevos", fontWeight = FontWeight.Medium)
-                Slider(count.toFloat(), { count = it.toInt() }, valueRange = 0f..10f, steps = 9)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(generalDownloads, onClick = { generalDownloads = true }, label = { Text("General · $global") })
+                    FilterChip(!generalDownloads, onClick = { generalDownloads = false }, label = { Text("Personalizado") })
+                }
+                val shownCount = if (generalDownloads) global else count
+                Text(if (shownCount == 0) "Descargas automáticas desactivadas" else "Descargar $shownCount episodios nuevos", fontWeight = FontWeight.Medium)
+                Slider(count.toFloat(), { count = it.toInt() }, enabled = !generalDownloads, valueRange = 0f..10f, steps = 9)
+                Text("Los límites de espacio, el máximo acumulado y la regla de Wi-Fi se configuran en Perfil → Ajustes.", style = MaterialTheme.typography.bodySmall, color = muted)
                 HorizontalDivider()
+                }
+                if (section == "Escucha") {
                 Text("Velocidad", fontWeight = FontWeight.Medium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(speed == null, onClick = { speed = null }, label = { Text("General") })
@@ -273,6 +289,8 @@ private val PODCAST_SPEEDS = listOf(0.8f, 1f, 1.2f, 1.5f, 1.8f, 2f)
                 Text(if (outro == 0) "Saltar cierre: no" else "Saltar los últimos $outro s", fontWeight = FontWeight.Medium)
                 Slider(outro.toFloat(), { outro = (it / 5).toInt() * 5 }, valueRange = 0f..120f, steps = 23)
                 HorizontalDivider()
+                }
+                if (section == "Organización") {
                 Text("Archivar al terminar", fontWeight = FontWeight.Medium)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(autoArchive == null, onClick = { autoArchive = null }, label = { Text("General") })
@@ -292,8 +310,9 @@ private val PODCAST_SPEEDS = listOf(0.8f, 1f, 1.2f, 1.5f, 1.8f, 2f)
                     FilterChip(sort != "OLDEST", onClick = { sort = "NEWEST" }, label = { Text("Más nuevos primero") })
                     FilterChip(sort == "OLDEST", onClick = { sort = "OLDEST" }, label = { Text("Más viejos primero") })
                 }
+                }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(count, speed, intro, outro, sort, notify, autoArchive, autoQueue) }) { Text("Guardar") } },
+        confirmButton = { TextButton(onClick = { onSave(if (generalDownloads) null else count, speed, intro, outro, sort, notify, autoArchive, autoQueue) }) { Text("Guardar") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } })
 }

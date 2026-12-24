@@ -50,6 +50,7 @@ import com.kanso.podcast.model.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.semantics.clearAndSetSemantics
 
 private enum class Section(val label: String, val icon: ImageVector) {
     Podcasts("Podcasts", Icons.Outlined.GridView), Playlists("Playlists", Icons.AutoMirrored.Outlined.FormatListBulleted), Discover("Descubrir", Icons.Outlined.Search),
@@ -113,6 +114,7 @@ private sealed interface Overlay {
         val top = stack.lastOrNull()
         // Keep the originating screen composed beneath the player, including its filters,
         // selection and scroll. Closing the player never changes the navigation stack.
+        Box(Modifier.fillMaxSize().then(if (showPlayer) Modifier.clearAndSetSemantics { } else Modifier)) {
         when (top) {
             is Overlay.Podcast -> PodcastDetailScreen(top.podcast, player, onBack = pop, m)
             is Overlay.Folder -> PodcastsScreen(player, openPodcast, onOpenFolder = { push(Overlay.Folder(it)) }, onDiscover = { go(Section.Discover) }, m, folder = top.name, onBack = pop, onSearch = { push(Overlay.Search) }, onDownloads = { push(Overlay.Page(ProfilePage.Downloads)) })
@@ -133,12 +135,13 @@ private sealed interface Overlay {
                 Section.Profile -> ProfileScreen(onOpen = { push(Overlay.Page(it)) }, m)
             } }
         }
+        }
         if (showPlayer) {
             NowPlayingScreen(player, onBack = { showPlayer = false }, Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+            // Create this callback when opening the player. An always-composed disabled
+            // callback can remain earlier in the dispatcher than a newly opened podcast.
+            BackHandler { showPlayer = false }
         }
-        // Registered after the underlying screen so its selection handler cannot pop
-        // the podcast or folder while the full player is visible.
-        BackHandler(enabled = showPlayer) { showPlayer = false }
         }
     }
 }

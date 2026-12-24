@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.kanso.podcast.data.EpisodeDownloads
+import com.kanso.podcast.data.downloadStatusText
 import com.kanso.podcast.data.KansoRepository
 import com.kanso.podcast.data.db.EpisodeEntity
 import kotlinx.coroutines.Dispatchers
@@ -51,10 +52,7 @@ private suspend fun episodeDownload(context: Context, episodeId: String): Episod
         Text(when {
             current == null -> "Consultando descarga…"
             current.ready -> "Descargado · disponible sin conexión"
-            current.status == DownloadManager.STATUS_PAUSED && current.reason == DownloadManager.PAUSED_QUEUED_FOR_WIFI -> "Descarga esperando Wi-Fi"
-            current.status == DownloadManager.STATUS_PAUSED -> "Descarga en pausa · esperando conexión o reintento"
-            current.active -> if (current.status == DownloadManager.STATUS_RUNNING) "Descargando…" else "Descarga en espera"
-            current.id != null -> "Descarga no disponible · puedes reintentar"
+            current.id != null -> downloadStatusText(current.status, current.reason, current.ready, current.bytes, current.total)
             else -> "Guarda este episodio para escucharlo sin internet"
         }, style = MaterialTheme.typography.bodySmall)
         if (current?.active == true) {

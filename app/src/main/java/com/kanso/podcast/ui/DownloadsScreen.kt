@@ -36,6 +36,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.kanso.podcast.data.EpisodeDownloads
+import com.kanso.podcast.data.downloadStatusText
+import com.kanso.podcast.data.failedDownload
 import com.kanso.podcast.data.KansoRepository
 import com.kanso.podcast.data.db.EpisodeEntity
 import com.kanso.podcast.data.db.EpisodeRow
@@ -77,9 +79,23 @@ private enum class DownloadFilter(val label: String) { All("Todas"), Ready("List
     val visible = downloads.filter { d -> when (filter) {
         DownloadFilter.All -> true
         DownloadFilter.Ready -> d.available
-        DownloadFilter.Failed -> d.status == DownloadManager.STATUS_FAILED || (d.status == DownloadManager.STATUS_SUCCESSFUL && !d.available)
+        DownloadFilter.Failed -> failedDownload(d.status, d.available)
         DownloadFilter.Active -> d.status in listOf(DownloadManager.STATUS_PENDING, DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PAUSED)
     } && matchesDownload(query, d.title, podcastTitles[d.id].orEmpty()) }
+    var retrying by remember { mutableStateOf(false) }
+    var retryIds by remember { mutableStateOf<List<Long>?>(null) }
+    retryIds?.let { ids -> AlertDialog(onDismissRequest = { retryIds = null }, title = { Text("¿Reintentar ${ids.size} descargas?") },
+        text = { Text("Incluye solo las fallidas visibles con estos filtros. Se descargarán desde el inicio y respetarán tu ajuste de Wi-Fi.") },
+        confirmButton = { TextButton(onClick = {
+            retryIds = null; retrying = true
+            player.scope.launch {
+                try {
+                    val result = EpisodeDownloads.retryFailed(context, ids)
+                    message = "${result.requested} solicitadas · ${result.skipped} ya no necesitaban reintento · ${result.failed} no se pudieron solicitar"
+                    downloads = queryDownloads(context)
+                } finally { retrying = false }
+            }
+        }) { Text("Reintentar") } }, dismissButton = { TextButton(onClick = { retryIds = null }) { Text("Cancelar") } }) }
     var pendingRemoval by remember { mutableStateOf<LocalDownload?>(null) }
     pendingRemoval?.let { download ->
         AlertDialog(onDismissRequest = { pendingRemoval = null },
@@ -108,6 +124,12 @@ private enum class DownloadFilter(val label: String) { All("Todas"), Ready("List
         } }
         item { Text("${visible.size} episodios · ${downloads.count { it.available }} listos sin conexión", style = MaterialTheme.typography.bodySmall) }
         item { AutomaticDownloadStatus() }
+        val failedVisible = visible.filter { failedDownload(it.status, it.available) && !it.source.isNullOrBlank() }
+        if (failedVisible.isNotEmpty() || retrying) item {
+            OutlinedButton(enabled = !retrying, onClick = { retryIds = failedVisible.map { it.id } }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (retrying) "Solicitando reintentos…" else "Reintentar fallidas visibles (${failedVisible.size})")
+            }
+        }
         if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         message?.let { text -> item { Text(text, color = MaterialTheme.colorScheme.secondary) } }
         if (!loading && downloads.isEmpty()) item { EmptyState(Icons.Outlined.DownloadForOffline, "Sin descargas", "Descarga episodios desde un podcast o activa las descargas automáticas en Perfil.") }
@@ -119,14 +141,14 @@ private enum class DownloadFilter(val label: String) { All("Todas"), Ready("List
                 Column(Modifier.weight(1f)) {
                     Text(d.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     podcastTitles[d.id]?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                    Text(downloadStatus(d), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(.55f))
+                    Text(downloadStatusText(d.status, d.reason, d.available, d.downloaded, d.total), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(.55f))
                     Text(downloadSizeLabel(d.downloaded, d.total), style = MaterialTheme.typography.bodySmall)
                     if (d.status == DownloadManager.STATUS_RUNNING && d.total > 0) LinearProgressIndicator(progress = { d.downloaded.toFloat() / d.total }, Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(2.dp)), color = MaterialTheme.colorScheme.secondary)
                 }
                 if (d.available) IconButton(onClick = { useDownload(d, true) }) { Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, "Añadir ${d.title} a la cola") }
-                if ((d.status == DownloadManager.STATUS_FAILED || (d.status == DownloadManager.STATUS_SUCCESSFUL && !d.available)) && d.source != null) IconButton(onClick = { scope.launch {
+                if (failedDownload(d.status, d.available) && d.source != null) IconButton(enabled = !retrying, onClick = { scope.launch {
                     runCatching { EpisodeDownloads.retry(context, d.id, d.source, d.title) }
-                        .onSuccess { message = "Descarga solicitada de nuevo" }
+                        .onSuccess { requested -> message = if (requested) "Descarga solicitada de nuevo" else "La descarga ya está disponible o en proceso" }
                         .onFailure { message = "No se pudo reintentar. Comprueba la conexión y el espacio disponible." }
                     downloads = queryDownloads(context)
                 } }) { Icon(Icons.Outlined.Refresh, "Reintentar") }
@@ -155,17 +177,3 @@ private suspend fun queryDownloads(context: Context): List<LocalDownload> = kotl
         }
     } }
 }.getOrDefault(emptyList()) }
-
-private fun downloadStatus(item: LocalDownload) = when (item.status) {
-    DownloadManager.STATUS_SUCCESSFUL -> if (item.available) "Disponible sin conexión" else "Archivo local no disponible · reintenta"
-    DownloadManager.STATUS_FAILED -> when (item.reason) {
-        DownloadManager.ERROR_INSUFFICIENT_SPACE -> "Sin espacio · libera almacenamiento y reintenta"
-        DownloadManager.ERROR_DEVICE_NOT_FOUND -> "Almacenamiento no disponible"
-        401, 403 -> "El servidor no permite descargar este audio"
-        404, 410 -> "El audio ya no está disponible en el servidor"
-        else -> "Falló · toca reintentar"
-    }
-    DownloadManager.STATUS_PAUSED -> if (item.reason == DownloadManager.PAUSED_QUEUED_FOR_WIFI) "Esperando Wi-Fi" else "En pausa · esperando conexión o reintento"
-    DownloadManager.STATUS_PENDING -> "En espera"
-    else -> if (item.total > 0) "${item.downloaded * 100 / item.total}%" else "Descargando…"
-}
