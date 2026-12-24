@@ -183,11 +183,11 @@ internal fun remainingMs(e: EpisodeEntity): Long { val total = parseDurationMs(e
                     Icon(Icons.AutoMirrored.Outlined.PlaylistPlay, null); Spacer(Modifier.width(8.dp)); Text("Reproducir siguiente")
                 }
             }
+            item { EpisodeDownloadControls(e, title, player) }
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     SheetAction(if (e.favorite) Icons.Default.Star else Icons.Outlined.StarBorder, if (e.favorite) "Destacado" else "Destacar", e.favorite) { actions.toggleFavorite(e) }
                     SheetAction(if (e.listened) Icons.Default.CheckCircle else Icons.Outlined.CheckCircle, if (e.listened) "Escuchado" else "Marcar", e.listened) { actions.toggleListened(e) }
-                    SheetAction(if (downloaded) Icons.Default.OfflinePin else Icons.Outlined.Download, if (downloaded) "Descargado" else "Descargar", downloaded) { if (!downloaded) actions.download(e, title) }
                     SheetAction(if (e.archived) Icons.Outlined.Unarchive else Icons.Outlined.Archive, if (e.archived) "Restaurar" else "Archivar", e.archived) {
                         player.scope.launch {
                             archiveRepo.setArchived(e.id, !e.archived)

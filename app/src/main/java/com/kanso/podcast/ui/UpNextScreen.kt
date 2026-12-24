@@ -4,6 +4,8 @@ package com.kanso.podcast.ui
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -58,6 +60,11 @@ import androidx.compose.ui.zIndex
 @Composable internal fun UpNextScreen(player: PlayerConnection, onOpenPlayer: () -> Unit, onDiscover: () -> Unit, modifier: Modifier) {
     val upNext = player.upNext
     val context = LocalContext.current
+    var selection by remember { mutableStateOf<Set<String>?>(null) }
+    val selected = selection
+    androidx.activity.compose.BackHandler(enabled = selected != null) { selection = null }
+    LaunchedEffect(upNext.map { it.id }) { selection = selection?.intersect(upNext.map { it.id }.toSet()) }
+    fun toggleSelected(id: String) { selection = selection.orEmpty().let { if (id in it) it - id else it + id } }
     var durationSummary by remember { mutableStateOf("Calculando duración…") }
     LaunchedEffect(upNext.map { it.id }) {
         val repo = KansoRepository.get(context)
@@ -76,8 +83,21 @@ import androidx.compose.ui.zIndex
     Column(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = Kanso.screenPadding, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("A continuación", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
-            if (upNext.isNotEmpty()) TextButton(onClick = { confirmClear = true }) { Text("Vaciar") }
+            if (upNext.isNotEmpty() && selected == null) TextButton(onClick = { confirmClear = true }) { Text("Vaciar") }
             CastButton(player)
+        }
+        if (upNext.isNotEmpty() && selected == null) OutlinedButton(onClick = { selection = emptySet() }, modifier = Modifier.fillMaxWidth().padding(horizontal = Kanso.screenPadding)) { Text("Seleccionar varios de la cola") }
+        if (selected != null) Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { selection = null }) { Icon(Icons.Default.Close, "Salir de selección de la cola") }
+                Text("${selected.size} seleccionados", Modifier.weight(1f))
+                TextButton(onClick = { selection = if (selected.size == upNext.size) emptySet() else upNext.map { it.id }.toSet() }) { Text(if (selected.size == upNext.size) "Ninguno" else "Todos") }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Siguientes" to com.kanso.podcast.data.QueueBulkEdit.NEXT, "Al final" to com.kanso.podcast.data.QueueBulkEdit.LAST, "Quitar" to com.kanso.podcast.data.QueueBulkEdit.REMOVE).forEach { (label, action) ->
+                    TextButton(enabled = selected.isNotEmpty() && player.controller != null, onClick = { player.editQueued(selected, action); selection = null }) { Text(label) }
+                }
+            }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Kanso.screenPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { SavedListeningSessions(player) }
@@ -110,8 +130,9 @@ import androidx.compose.ui.zIndex
                     Row(Modifier.fillMaxWidth().zIndex(if (dragging) 1f else 0f).graphicsLayer { translationY = if (dragging) dragOffset else 0f; shadowElevation = if (dragging) 12f else 0f }
                         .clip(Kanso.art).background(if (dragging) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.background)
                         .onSizeChanged { rowHeight = it.height.coerceAtLeast(1) }
-                        .clickable { player.playQueued(index) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.DragHandle, "Arrastrar para reordenar", Modifier.size(40.dp).padding(8.dp).pointerInput(upNext.size) {
+                        .clickable { if (selected != null) toggleSelected(q.id) else player.playQueued(index) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (selected != null) Checkbox(checked = q.id in selected, onCheckedChange = { toggleSelected(q.id) })
+                        else Icon(Icons.Outlined.DragHandle, "Arrastrar para reordenar", Modifier.size(40.dp).padding(8.dp).pointerInput(upNext.size) {
                             detectDragGesturesAfterLongPress(
                                 onDragStart = { dragIndex = index; dragOffset = 0f },
                                 onDrag = { change, amount -> change.consume(); dragOffset += amount.y },
@@ -125,7 +146,7 @@ import androidx.compose.ui.zIndex
                             Text(q.podcast, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1)
                         }
                         var options by remember(q.id) { mutableStateOf(false) }
-                        Box {
+                        if (selected == null) Box {
                             IconButton(onClick = { options = true }) { Icon(Icons.Default.MoreVert, "Opciones de ${q.title}") }
                             DropdownMenu(options, { options = false }) {
                                 DropdownMenuItem(text = { Text("Reproducir después") }, enabled = index > 0, onClick = { options = false; player.move(index, 0) })

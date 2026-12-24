@@ -5,6 +5,7 @@ import com.kanso.podcast.data.detailEpisodes
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -112,9 +113,21 @@ internal class PodcastViewModel(app: android.app.Application) : AndroidViewModel
     val listState = rememberEpisodePosition(podcast.feedUrl, episodes.isNotEmpty())
     val viewKey = listOf(episodeQuery, onlyDownloads.toString(), showArchived.toString())
     var previousView by remember(podcast.feedUrl) { mutableStateOf(viewKey) }
+    fun downloadPicked(picked: List<EpisodeEntity>) {
+        batchMenu = false; selection = null
+        player.scope.launch {
+            var ok = 0; var failed = 0
+            picked.forEach { e ->
+                try { EpisodeDownloads.enqueue(context, e.id, e.audioUrl, e.title, podcast.title); ok++ }
+                catch (failure: Exception) { if (failure is kotlinx.coroutines.CancellationException) throw failure; failed++ }
+            }
+            player.notifyAction("$ok descargas solicitadas · $failed fallidas")
+        }
+    }
     LaunchedEffect(viewKey) { if (previousView != viewKey) { listState.scrollToItem(0); previousView = viewKey } }
     LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(Kanso.screenPadding), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (sel != null) stickyHeader(key = "selection") {
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { selection = null }) { Icon(Icons.Default.Close, "Salir de la selección") }
                 Text("${sel.size} seleccionados", Modifier.weight(1f), fontWeight = FontWeight.Medium)
@@ -124,16 +137,7 @@ internal class PodcastViewModel(app: android.app.Application) : AndroidViewModel
                     DropdownMenu(batchMenu, { batchMenu = false }) {
                         val picked = visible.filter { it.id in sel }
                         val rows = picked.map { EpisodeRow(it, podcast.title, podcast.artworkUrl, podcast.author) }
-                        DropdownMenuItem(text = { Text("Descargar seleccionados") }, onClick = {
-                            batchMenu = false; selection = null
-                            player.scope.launch {
-                                var ok = 0; var failed = 0
-                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                    picked.forEach { e -> runCatching { EpisodeDownloads.enqueue(context, e.id, e.audioUrl, e.title, podcast.title) }.onSuccess { ok++ }.onFailure { failed++ } }
-                                }
-                                player.notifyAction("$ok descargas solicitadas · $failed fallidas")
-                            }
-                        })
+                        DropdownMenuItem(text = { Text("Descargar seleccionados") }, onClick = { downloadPicked(picked) })
                         DropdownMenuItem(text = { Text("Reproducir siguientes") }, enabled = player.controller != null, onClick = { batchMenu = false; player.enqueueBatch(rows, true); selection = null })
                         DropdownMenuItem(text = { Text("Agregar al final de la cola") }, enabled = player.controller != null, onClick = { batchMenu = false; player.enqueueBatch(rows, false); selection = null })
                         if (!showArchived) DropdownMenuItem(text = { Text("Marcar como escuchados") }, onClick = { batchMenu = false; vm.bulk(sel, null, markListened = true); selection = null })
@@ -150,6 +154,15 @@ internal class PodcastViewModel(app: android.app.Application) : AndroidViewModel
                         })
                     }
                 }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                val picked = visible.filter { it.id in sel }
+                val rows = picked.map { EpisodeRow(it, podcast.title, podcast.artworkUrl, podcast.author) }
+                TextButton(enabled = picked.isNotEmpty(), onClick = { downloadPicked(picked) }) { Text("Descargar") }
+                TextButton(enabled = picked.isNotEmpty() && player.controller != null, onClick = { player.enqueueBatch(rows, true); selection = null }) { Text("Siguientes") }
+                TextButton(enabled = picked.isNotEmpty() && player.controller != null, onClick = { player.enqueueBatch(rows, false); selection = null }) { Text("A la cola") }
+                if (!showArchived) TextButton(enabled = picked.isNotEmpty(), onClick = { vm.bulk(sel, null, markListened = true); selection = null }) { Text("Escuchados") }
+            }
             }
         }
         if (showArchived) item {

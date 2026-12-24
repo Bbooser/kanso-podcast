@@ -1,4 +1,4 @@
-# Kanso Podcast 0.4.23
+# Kanso Podcast 0.4.24
 Una experiencia de podcast serena: menos mantenimiento, más escucha.
 
 App Android nativa en Kotlin + Jetpack Compose (Material 3), minSdk 26, targetSdk 36.
@@ -41,6 +41,13 @@ Se permite HTTP en claro (vía `res/xml/network_security_config.xml`) solo porqu
 
 ## Compilar
 JDK 17+ (probado con 21) y Android SDK 36: `./gradlew assembleDebug`.
+
+## Novedades 0.4.24
+- Acciones directas en la selección múltiple de episodios: descargar, siguientes, añadir al final y marcar escuchados. El menú conserva las acciones de archivado.
+- Ficha de episodio con estado y progreso de descarga, espera por Wi-Fi, cancelación y reintento; consulta en segundo plano mientras la ficha permanece abierta.
+- Selección múltiple en A continuación: mover al principio de los siguientes, al final o quitar de la cola. Conserva el orden relativo y el episodio actual.
+- Deshacer operaciones múltiples de cola y vaciado. Si la cola o el episodio actual cambian antes de deshacer, se conserva la reproducción vigente.
+- `versionName 0.4.24`, `versionCode 42`.
 
 ## Novedades 0.4.23
 - Botón de ancho completo «Seleccionar varios episodios», fijo al desplazar la lista y disponible también en archivados. Mantener pulsado un episodio inicia la selección múltiple.

@@ -272,7 +272,39 @@ internal class PlayerConnection(private val context: Context) {
         val from = base + fromDisplay; val to = base + toDisplay
         if (from != to && from in 0 until c.mediaItemCount && to in base until c.mediaItemCount) c.moveMediaItem(from, to)
     }
-    fun clearUpNext() { val c = controller ?: return; val start = c.currentMediaItemIndex + 1; if (start < c.mediaItemCount) c.removeMediaItems(start, c.mediaItemCount) }
+    fun editQueued(ids: Set<String>, action: com.kanso.podcast.data.QueueBulkEdit) {
+        val c = controller ?: return
+        val before = (0 until c.mediaItemCount).map { c.getMediaItemAt(it) }
+        val beforeIds = before.map { it.mediaId }
+        val anchor = c.currentMediaItem?.mediaId
+        val base = c.currentMediaItemIndex.coerceAtLeast(-1) + 1
+        val future = beforeIds.drop(base).filter { it in ids }
+        val target = com.kanso.podcast.data.editedQueue(beforeIds, c.currentMediaItemIndex, ids, action)
+        if (target == beforeIds) { notifyAction("La cola ya está en ese orden"); return }
+        val origins = context.getSharedPreferences("queue_origins", 0)
+        val automatic = origins.getStringSet("automatic", emptySet()).orEmpty().toSet()
+        fun arrange(items: List<MediaItem>) {
+            val liveIds = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
+            com.kanso.podcast.data.queueRemovalIndices(liveIds, c.currentMediaItemIndex, items.map { it.mediaId }).forEach(c::removeMediaItem)
+            items.drop(base).forEachIndexed { offset, item ->
+                val at = base + offset
+                val from = (at until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId == item.mediaId }
+                if (from == null) c.addMediaItem(at, item) else if (from != at) c.moveMediaItem(from, at)
+            }
+        }
+        val occurrences = before.groupBy { it.mediaId }.mapValues { it.value.toMutableList() }
+        arrange(target.map { id -> occurrences.getValue(id).removeAt(0) })
+        val after = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
+        notifyAction(if (action == com.kanso.podcast.data.QueueBulkEdit.REMOVE) "${future.size} episodios quitados de la cola" else "${future.size} episodios movidos") {
+            val live = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
+            if (live != after || c.currentMediaItem?.mediaId != anchor || c.currentMediaItemIndex != base - 1) notifyAction("La cola cambió; se conserva la reproducción actual")
+            else {
+                origins.edit().putStringSet("automatic", automatic).apply()
+                arrange(before)
+            }
+        }
+    }
+    fun clearUpNext() { editQueued(upNext.map { it.id }.toSet(), com.kanso.podcast.data.QueueBulkEdit.REMOVE) }
     fun setEffects(trim: Boolean? = null, boostLevel: Int? = null) {
         val args = Bundle().apply { trim?.let { putBoolean(KansoPlaybackService.EXTRA_TRIM_SILENCE, it) }; boostLevel?.let { putInt(KansoPlaybackService.EXTRA_BOOST, it) } }
         trim?.let { trimSilence = it }; boostLevel?.let { boost = it }
