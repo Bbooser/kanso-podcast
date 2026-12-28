@@ -80,6 +80,8 @@ private enum class DownloadFilter(val label: String) { All("Todas"), Ready("List
     var filter by rememberSaveable { mutableStateOf(DownloadFilter.All) }
     var query by rememberSaveable { mutableStateOf("") }
     var podcastTitles by remember { mutableStateOf(emptyMap<Long, String>()) }
+    var retained by remember { mutableStateOf(emptySet<String>()) }
+    var episodeIds by remember { mutableStateOf(emptyMap<Long, String>()) }
     var selection by remember { mutableStateOf<Set<Long>?>(null) }
     androidx.activity.compose.BackHandler(enabled = selection != null) { selection = null }
     LaunchedEffect(query, filter) { selection = null }
@@ -122,7 +124,7 @@ private enum class DownloadFilter(val label: String) { All("Todas"), Ready("List
     pendingRemoval?.let { download ->
         AlertDialog(onDismissRequest = { pendingRemoval = null },
             title = { Text("¿Eliminar descarga?") },
-            text = { Text("${download.title}\n\nSe eliminará el archivo del dispositivo. Podrás descargarlo de nuevo desde el podcast.") },
+            text = { Text("${download.title}\n\nSe eliminará el archivo del dispositivo. Podrás descargarlo de nuevo desde el podcast." + if (episodeIds[download.id] in retained) "\n\nEsta descarga está conservada. La eliminación manual también la borra." else "") },
             confirmButton = { TextButton(onClick = {
                 pendingRemoval = null
                 scope.launch {
@@ -134,7 +136,10 @@ private enum class DownloadFilter(val label: String) { All("Todas"), Ready("List
     }
     // Light polling while something is in flight, so progress moves without a manual refresh.
     LaunchedEffect(Unit) { while (true) {
-        podcastTitles = repo.downloadRows().associate { it.download.downloadId to it.podcastTitle.orEmpty() }
+        val rows = repo.downloadRows()
+        podcastTitles = rows.associate { it.download.downloadId to it.podcastTitle.orEmpty() }
+        episodeIds = rows.associate { it.download.downloadId to it.download.episodeId }
+        runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.kanso.podcast.data.DownloadRetention.ids(context) } }.onSuccess { retained = it }
         downloads = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { queryDownloads(context) }; loading = false
         delay(if (downloads.any { it.status == DownloadManager.STATUS_RUNNING || it.status == DownloadManager.STATUS_PENDING }) 1_500 else 3_000)
     } }
@@ -182,6 +187,7 @@ private enum class DownloadFilter(val label: String) { All("Todas"), Ready("List
                 Column(Modifier.weight(1f)) {
                     Text(d.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     podcastTitles[d.id]?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    if (episodeIds[d.id] in retained) Text("Conservada · sin borrado automático", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                     Text(downloadStatusText(d.status, d.reason, d.available, d.downloaded, d.total), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(.55f))
                     Text(downloadSizeLabel(d.downloaded, d.total), style = MaterialTheme.typography.bodySmall)
                     if (d.status == DownloadManager.STATUS_RUNNING && d.total > 0) LinearProgressIndicator(progress = { d.downloaded.toFloat() / d.total }, Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(2.dp)), color = MaterialTheme.colorScheme.secondary)

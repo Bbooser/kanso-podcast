@@ -123,6 +123,7 @@ private sealed interface Overlay {
             is Overlay.Page -> when (top.page) {
                 ProfilePage.Stats -> StatsScreen(pop, m)
                 ProfilePage.Downloads -> DownloadsScreen(player, m, onBack = pop)
+                ProfilePage.Automation -> AutomationHistoryScreen(pop, m)
                 ProfilePage.Bookmarks -> BookmarksScreen(player, pop, m)
                 ProfilePage.Settings -> SettingsScreen(dark, palette, onDarkChange, onPaletteChange, m, onBack = pop)
                 else -> EpisodeCollectionScreen(top.page, player, pop, openPodcast, m)

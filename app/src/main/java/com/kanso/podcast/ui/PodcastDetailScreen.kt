@@ -239,7 +239,7 @@ private val PODCAST_SPEEDS = listOf(0.8f, 1f, 1.2f, 1.5f, 1.8f, 2f)
     val global = remember { context.getSharedPreferences("automation", 0).getInt("download_count", 0) }
     var count by remember { mutableIntStateOf(sub.autoDownloadCount ?: global) }
     var generalDownloads by remember { mutableStateOf(sub.autoDownloadCount == null) }
-    var section by rememberSaveable { mutableStateOf("Escucha") }
+    var section by rememberSaveable { mutableStateOf("Resumen") }
     var speed by remember { mutableStateOf(sub.playbackSpeed) }
     var intro by remember { mutableIntStateOf(sub.skipIntroSec) }
     var outro by remember { mutableIntStateOf(sub.skipOutroSec) }
@@ -253,10 +253,16 @@ private val PODCAST_SPEEDS = listOf(0.8f, 1f, 1.2f, 1.5f, 1.8f, 2f)
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(sub.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = muted)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("Escucha", "Descargas", "Organización").forEach { label ->
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Resumen", "Escucha", "Descargas", "Organización").forEach { label ->
                         FilterChip(section == label, onClick = { section = label }, label = { Text(label) })
                     }
+                }
+                if (section == "Resumen") {
+                    val globals = context.getSharedPreferences("automation", 0)
+                    val edited = sub.copy(autoDownloadCount = if (generalDownloads) null else count, playbackSpeed = speed, skipIntroSec = intro, skipOutroSec = outro, autoArchive = autoArchive, autoQueue = autoQueue, episodeSort = sort)
+                    com.kanso.podcast.data.podcastRuleSummary(edited, global, globals.getBoolean("archive_finished", true), globals.getString("auto_queue", null)).forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    Text("General hereda el ajuste común; propio se aplica a este podcast. Los cambios se aplican al guardar. Los favoritos no se archivan automáticamente; Conservar descarga protege el archivo, no impide archivar el episodio.", style = MaterialTheme.typography.bodySmall, color = muted)
                 }
                 if (section == "Descargas") {
                 Row(verticalAlignment = Alignment.CenterVertically) {

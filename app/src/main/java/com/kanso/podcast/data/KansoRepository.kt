@@ -143,8 +143,12 @@ class KansoRepository private constructor(context: Context) {
 
     suspend fun setProgress(id: String, ms: Long) = io { dao.setProgress(id, ms, System.currentTimeMillis()) }
     suspend fun markFinished(id: String) = io {
+        val before = dao.episode(id)
         val global = app.getSharedPreferences("automation", 0).getBoolean("archive_finished", true)
-        dao.markFinished(id, dao.podcastForEpisode(id)?.autoArchive ?: global)
+        val own = dao.podcastForEpisode(id)?.autoArchive
+        dao.markFinished(id, own ?: global)
+        if (before != null && !before.archived && dao.episode(id)?.archived == true)
+            AutomationHistory.record(app, "archived", before.title, "Archivado al terminar · " + if (own == null) "regla general." else "regla de este podcast.")
     }
     suspend fun setListened(id: String, value: Boolean) = io { dao.setListened(id, value) }
     suspend fun setFavorite(id: String, value: Boolean) = io { dao.setFavorite(id, value) }

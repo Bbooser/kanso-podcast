@@ -1,4 +1,4 @@
-# Kanso Podcast 0.4.26
+# Kanso Podcast 0.4.27
 Una experiencia de podcast serena: menos mantenimiento, más escucha.
 
 App Android nativa en Kotlin + Jetpack Compose (Material 3), minSdk 26, targetSdk 36.
@@ -41,6 +41,14 @@ Se permite HTTP en claro (vía `res/xml/network_security_config.xml`) solo porqu
 
 ## Compilar
 JDK 17+ (probado con 21) y Android SDK 36: `./gradlew assembleDebug`.
+
+## Novedades 0.4.27
+- Perfil → Actividad automática: hasta 200 acciones locales con fecha, episodio y motivo. Registra solicitudes automáticas, su resultado comprobado en Android, errores de feeds, archivados al terminar y borrados automáticos.
+- Ficha del episodio → Conservar descarga: excluye su archivo del borrado por antigüedad, por límite de espacio y de Borrar escuchados. El episodio actual también se excluye de estas limpiezas.
+- Descargas identifica los archivos conservados. Las eliminaciones manuales siguen disponibles con confirmación; borrar todas las descargas de un podcast advierte que incluye las conservadas.
+- Las protecciones se incluyen en los respaldos .kansobackup. No se reconstruye actividad anterior a esta versión.
+- Ajustes por podcast abre un Resumen de reglas generales y propias, con sus valores efectivos. Conservar el archivo no impide archivar el episodio.
+- `versionName 0.4.27`, `versionCode 45`.
 
 ## Novedades 0.4.26
 - Selección de descargas para reintentar las fallidas o cancelar las que siguen en proceso, con confirmación y resumen de resultados.

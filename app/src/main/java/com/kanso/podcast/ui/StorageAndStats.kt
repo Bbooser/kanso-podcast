@@ -33,7 +33,13 @@ import kotlinx.coroutines.launch
     var message by remember { mutableStateOf<String?>(null) }
     var limit by remember { mutableFloatStateOf(KansoStorage.limitGb(context)) }
     var version by remember { mutableIntStateOf(0) }
-    LaunchedEffect(version) { report = KansoStorage.report(context) }
+    var deleteTarget by remember { mutableStateOf<com.kanso.podcast.data.PodcastUsage?>(null) }
+    LaunchedEffect(version) { runCatching { KansoStorage.report(context) }.onSuccess { report = it }.onFailure { message = "No se pudo consultar el almacenamiento o sus protecciones." } }
+    deleteTarget?.let { target -> AlertDialog(onDismissRequest = { deleteTarget = null }, title = { Text("¿Borrar descargas de ${target.title}?") },
+        text = { Text("Esta eliminación manual incluye las descargas conservadas. No borra suscripciones ni progreso; puedes volver a descargar los episodios.") },
+        confirmButton = { TextButton(onClick = { deleteTarget = null; scope.launch {
+            runCatching { KansoStorage.deletePodcast(context, target.feedUrl) }.onSuccess { message = "Liberaste ${KansoStorage.format(it)}"; version++ }.onFailure { message = "No se pudieron borrar todas las descargas." }
+        } }) { Text("Borrar descargas") } }, dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancelar") } }) }
     val muted = MaterialTheme.colorScheme.onSurface.copy(.55f)
     Column(Modifier.fillMaxWidth().clip(Kanso.card).background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val r = report
@@ -49,13 +55,13 @@ import kotlinx.coroutines.launch
                     Text(usage.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("${usage.episodes} episodios · ${KansoStorage.format(usage.bytes)}", style = MaterialTheme.typography.bodySmall, color = muted)
                 }
-                IconButton(onClick = { scope.launch { val freed = KansoStorage.deletePodcast(context, usage.feedUrl); message = "Liberaste ${KansoStorage.format(freed)}"; version++ } }) { Icon(Icons.Outlined.Delete, "Borrar descargas de ${usage.title}") }
+                IconButton(onClick = { deleteTarget = usage }) { Icon(Icons.Outlined.Delete, "Borrar descargas de ${usage.title}") }
             }
         }
         if (r != null && r.items.isEmpty()) Text("No tienes episodios descargados.", color = muted)
         Text(if (limit <= 0f) "Sin límite de espacio" else "Límite: ${limit.toInt()} GB", fontWeight = FontWeight.Medium)
         Slider(limit, { limit = it.toInt().toFloat() }, onValueChangeFinished = { KansoStorage.setLimitGb(context, limit); version++ }, valueRange = 0f..20f, steps = 19)
-        Text("Al pasar el límite, Kanso borra primero los episodios escuchados más viejos (nunca favoritos ni pendientes) y pausa las descargas automáticas.", style = MaterialTheme.typography.bodySmall, color = muted)
+        Text("Al pasar el límite, Kanso borra primero los escuchados más viejos. Respeta favoritos, pendientes, descargas conservadas y el episodio actual; si no basta, pausa las descargas automáticas.", style = MaterialTheme.typography.bodySmall, color = muted)
         FilledTonalButton(onClick = { scope.launch { val freed = KansoStorage.cleanupPlayed(context); message = if (freed > 0) "Liberaste ${KansoStorage.format(freed)}" else "No había episodios escuchados descargados"; version++ } },
             Modifier.fillMaxWidth(), enabled = (r?.playedBytes ?: 0) > 0) {
             Icon(Icons.Outlined.CleaningServices, null); Spacer(Modifier.width(8.dp)); Text("Borrar escuchados" + (r?.playedBytes?.takeIf { it > 0 }?.let { " (${KansoStorage.format(it)})" } ?: ""))

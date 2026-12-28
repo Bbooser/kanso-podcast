@@ -12,6 +12,7 @@ import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.sync.withLock
 
 /** Listening state of one episode, keyed by its stable id. */
 data class EpisodeState(val episodeId: String, val listened: Boolean, val favorite: Boolean, val archived: Boolean, val progressMs: Long, val lastPlayedAt: Long)
@@ -57,7 +58,7 @@ data class KansoBackup(
         const val EXTENSION = "kansobackup"
         private const val ENTRY = "kanso-backup.json"
         /** Only user-facing preferences; playback session, caches and migration flags stay out. */
-        val SETTINGS_FILES = listOf("appearance", "automation", "playback_effects", "playback_options", "episode_views", "listening_sessions")
+        val SETTINGS_FILES = listOf("appearance", "automation", "playback_effects", "playback_options", "episode_views", "listening_sessions", "download_retention")
 
         fun read(input: InputStream): KansoBackup = ZipInputStream(input).use { zip ->
             generateSequence { zip.nextEntry }.firstOrNull { it.name == ENTRY } ?: throw BackupException("El archivo no es un respaldo de Kanso")
@@ -108,13 +109,19 @@ class BackupManager(private val context: Context, private val dao: KansoDao) {
         dao.bookmarkList(), dao.playlistList(),
         KansoBackup.SETTINGS_FILES.associateWith { f -> context.getSharedPreferences(f, 0).all.filterValues { it is Boolean || it is Int || it is Long || it is Float || it is String }.mapValues { it.value!! } })
 
-    suspend fun restore(backup: KansoBackup, replace: Boolean) {
+    suspend fun restore(backup: KansoBackup, replace: Boolean) = DownloadRetention.lock.withLock {
+        val rawProtection = backup.settings["download_retention"]?.get("ids") as? String
+        val protection = rawProtection?.let { raw ->
+            runCatching { JSONArray(raw).let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } }
+                .getOrElse { throw BackupException("El respaldo contiene protecciones de descarga inválidas") }
+        }?.let { if (replace) it else it + DownloadRetention.ids(context) }
         dao.restoreBackup(backup, replace)
         backup.settings.forEach { (file, values) ->
             val edit = context.getSharedPreferences(file, 0).edit()
             if (replace) edit.clear()
             values.forEach { (k, v) -> when (v) { is Boolean -> edit.putBoolean(k, v); is Int -> edit.putInt(k, v); is Long -> edit.putLong(k, v); is Float -> edit.putFloat(k, v); else -> edit.putString(k, v.toString()) } }
-            edit.commit()
+            if (file == "download_retention" && protection != null) edit.putString("ids", JSONArray(protection.toList()).toString())
+            check(edit.commit()) { "No se pudieron restaurar todos los ajustes" }
         }
     }
 }

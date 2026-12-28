@@ -18,8 +18,16 @@ class AutomationWorker(context: Context, params: WorkerParameters) : CoroutineWo
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) { runCatching {
         val automation = applicationContext.getSharedPreferences("automation", 0)
+        AutomationHistory.recent(applicationContext)
         val podcasts = repo.podcastList()
-        val fresh = coroutineScope { podcasts.map { p -> async { p to repo.refreshNew(p.toModel()).getOrDefault(emptyList()) } }.awaitAll() }
+        val fresh = coroutineScope { podcasts.map { p -> async {
+            val result = repo.refreshNew(p.toModel())
+            result.onFailure { failure ->
+                if (failure is CancellationException) throw failure
+                AutomationHistory.record(applicationContext, "error", p.title, "No se pudo actualizar el feed; se conservan los episodios guardados.")
+            }
+            p to result.getOrDefault(emptyList())
+        } }.awaitAll() }
         fresh.filter { (p, ids) -> p.notifyNewEpisodes && ids.isNotEmpty() }.forEach { (p, ids) ->
             val titles = ids.mapNotNull { repo.episode(it) }.sortedByDescending { it.publishedAt }.map { it.title }
             NewEpisodeNotifier.notify(applicationContext, p.feedUrl, p.title, titles)
@@ -28,9 +36,16 @@ class AutomationWorker(context: Context, params: WorkerParameters) : CoroutineWo
         deleteExpired(automation.getInt("delete_days", 7))
         val overLimit = KansoStorage.enforceLimit(applicationContext)
         if (!overLimit) downloadNewest(podcasts, automation.getInt("download_count", 0))
-        else automation.edit().putString("download_status", "Automáticas en espera: se alcanzó el límite de almacenamiento").apply()
+        else {
+            automation.edit().putString("download_status", "Automáticas en espera: se alcanzó el límite de almacenamiento").apply()
+            AutomationHistory.record(applicationContext, "rule", "Descargas automáticas en espera", "Se alcanzó el límite de almacenamiento; se conservan los archivos protegidos.")
+        }
         Result.success()
-    }.getOrElse { if (it is CancellationException) throw it; Result.retry() } }
+    }.getOrElse {
+        if (it is CancellationException) throw it
+        AutomationHistory.record(applicationContext, "error", "Revisión automática incompleta", "No se pudo terminar la revisión. Android volverá a intentarlo.")
+        Result.retry()
+    } }
 
     /** Hands new episodes to the playback service, which owns the live queue (see KansoPlaybackService.consumeAutoQueue). */
     private suspend fun queueNew(fresh: List<Pair<PodcastEntity, List<String>>>, global: String?) {
@@ -88,11 +103,14 @@ class AutomationWorker(context: Context, params: WorkerParameters) : CoroutineWo
         var failed = 0
         plan.selected.forEach { item ->
             try {
-                EpisodeDownloads.enqueue(applicationContext, item.id, item.url, item.title, item.podcast)
+                val id = EpisodeDownloads.enqueue(applicationContext, item.id, item.url, item.title, item.podcast)
+                val own = podcasts.firstOrNull { it.feedUrl == item.feed }?.autoDownloadCount != null
+                AutomationHistory.record(applicationContext, "download_requested", item.title, if (own) "Regla de descargas propia de ${item.podcast}." else "Regla general de descargas · ${item.podcast}.", id)
                 seen += item.url; requested++
             } catch (failure: Exception) { if (failure is CancellationException) throw failure; failed++ }
         }
         prefs.edit().putString("download_status", "$requested descargas solicitadas · ${plan.capped} por máximo por podcast · ${plan.spaceLimited} por espacio" + if (failed > 0) " · $failed no se pudieron solicitar" else "").apply()
+        if (plan.capped > 0 || plan.spaceLimited > 0 || failed > 0) AutomationHistory.record(applicationContext, "rule", "Resultado de descargas automáticas", "${plan.capped} omitidas por máximo por podcast · ${plan.spaceLimited} por espacio · $failed no se pudieron solicitar.")
         seenPrefs.edit().putString("urls_ordered", JSONArray(seen.toList().takeLast(500)).toString()).remove("urls").apply()
     }
 
@@ -101,16 +119,14 @@ class AutomationWorker(context: Context, params: WorkerParameters) : CoroutineWo
         if (days <= 0) return
         val manager = applicationContext.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(days.toLong())
-        val removable = repo.playedNonFavoriteIds().map { EpisodeDownloads.filePrefix(it) }
-        if (removable.isEmpty()) return
-        manager.query(DownloadManager.Query()).use { cursor ->
-            val id = cursor.getColumnIndex(DownloadManager.COLUMN_ID)
-            val modified = cursor.getColumnIndex(DownloadManager.COLUMN_LAST_MODIFIED_TIMESTAMP)
-            val uri = cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
-            while (cursor.moveToNext()) {
-                val name = cursor.getString(uri)?.substringAfterLast('/') ?: continue
-                if (cursor.getLong(modified) < cutoff && removable.any { name.startsWith(it) }) { val downloadId = cursor.getLong(id); manager.remove(downloadId); repo.removeDownload(downloadId) }
+        val candidates = KansoStorage.report(applicationContext).items.filter(KansoStorage::cleanable)
+        for (item in candidates) {
+            val modified = manager.query(DownloadManager.Query().setFilterById(item.downloadId)).use { c ->
+                if (c.moveToFirst()) c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_LAST_MODIFIED_TIMESTAMP)) else Long.MAX_VALUE
             }
+            val lastPlayed = repo.episode(item.episodeId)?.lastPlayedAt ?: Long.MAX_VALUE
+            if (maxOf(modified, lastPlayed) < cutoff) KansoStorage.delete(applicationContext, listOf(item), protect = true,
+                automaticReason = "Borrado automático por antigüedad · escuchado, no favorito ni protegido · sin actividad reciente en $days días")
         }
     }
     companion object {

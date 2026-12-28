@@ -11,6 +11,8 @@ import androidx.compose.ui.unit.dp
 import com.kanso.podcast.data.EpisodeDownloads
 import com.kanso.podcast.data.downloadStatusText
 import com.kanso.podcast.data.KansoRepository
+import com.kanso.podcast.data.DownloadRetention
+import com.kanso.podcast.data.AutomationHistory
 import com.kanso.podcast.data.db.EpisodeEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -41,9 +43,16 @@ private suspend fun episodeDownload(context: Context, episodeId: String): Episod
     var message by remember(episode.id) { mutableStateOf<String?>(null) }
     var busy by remember(episode.id) { mutableStateOf(false) }
     var revision by remember(episode.id) { mutableIntStateOf(0) }
+    var kept by remember(episode.id) { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(episode.id, revision) {
         while (true) {
-            runCatching { episodeDownload(context, episode.id) }.onSuccess { state = it }.onFailure { message = "No se pudo consultar la descarga. Intenta de nuevo." }
+            runCatching {
+                val download = episodeDownload(context, episode.id)
+                download to withContext(Dispatchers.IO) { episode.id in DownloadRetention.ids(context) }
+            }.onSuccess { state = it.first; kept = it.second }.onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                message = "No se pudo consultar la descarga o su protección. Intenta de nuevo."
+            }
             delay(1_500)
         }
     }
@@ -69,6 +78,22 @@ private suspend fun episodeDownload(context: Context, episodeId: String): Episod
                 busy = false
             }
         }) { Text(if (busy) "Un momento…" else if (current?.active == true) "Cancelar descarga" else if (current?.id != null) "Reintentar descarga" else "Descargar episodio") }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Conservar descarga", style = MaterialTheme.typography.titleSmall)
+                Text("Evita el borrado automático y la limpieza de escuchados. Aún puedes eliminarla manualmente.", style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(checked = kept == true, enabled = kept != null && !busy, onCheckedChange = { value ->
+                busy = true; message = null
+                player.scope.launch {
+                    runCatching { withContext(Dispatchers.IO) {
+                        DownloadRetention.set(context, episode.id, value)
+                        AutomationHistory.record(context, "protection", episode.title, if (value) "Conservar descarga activado; se excluye de las limpiezas automáticas." else "Conservar descarga desactivado; vuelve a seguir las reglas de limpieza.")
+                    } }.onSuccess { kept = value }.onFailure { message = "No se pudo guardar la protección. Intenta de nuevo." }
+                    busy = false
+                }
+            })
+        }
         message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     }
 }
