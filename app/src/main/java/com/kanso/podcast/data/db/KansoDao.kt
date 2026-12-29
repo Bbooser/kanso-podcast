@@ -4,6 +4,8 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.RawQuery
+import androidx.sqlite.db.SupportSQLiteQuery
 import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
@@ -68,6 +70,7 @@ interface KansoDao {
     @Query("$ROW WHERE e.title LIKE '%' || :query || '%' $ORDER LIMIT 50") suspend fun searchEpisodes(query: String): List<EpisodeRow>
     /** [match] is an FTS4 MATCH expression, see [com.kanso.podcast.data.LibrarySearch.ftsQuery]. */
     @Query("$ROW WHERE e.rowid IN (SELECT rowid FROM episodes_fts WHERE episodes_fts MATCH :match) $ORDER LIMIT 100") suspend fun searchLibrary(match: String): List<EpisodeRow>
+    @RawQuery suspend fun searchLibraryPage(query: SupportSQLiteQuery): List<EpisodeRow>
 
     // Backup
     @Query("SELECT * FROM episodes WHERE listened = 1 OR favorite = 1 OR archived = 1 OR progressMs > 0") suspend fun episodesWithState(): List<EpisodeEntity>

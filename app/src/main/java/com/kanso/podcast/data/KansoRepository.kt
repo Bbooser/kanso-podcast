@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
 
 /** Single source of truth for library, episodes, queue and downloads, backed by Room. */
 data class ImportSummary(val added: Int, val skipped: Int, val failed: Int, val unreachable: Int = 0)
@@ -54,6 +55,20 @@ class KansoRepository private constructor(context: Context) {
     fun autoQueuePending() = dao.autoQueuePendingFlow()
     suspend fun clearAutoQueue(ids: List<String>) = io { dao.deleteAutoQueue(ids) }
     suspend fun searchLibrary(text: String) = LibrarySearch.ftsQuery(text)?.let { q -> io { dao.searchLibrary(q) } } ?: emptyList()
+    internal suspend fun searchLibraryFiltered(text: String, filters: LibrarySearchFilters, downloaded: Set<String>): LibrarySearchResult = io {
+        if (text.isNotBlank() && LibrarySearch.ftsQuery(text) == null) return@io LibrarySearchResult(emptyList(), false)
+        val found = linkedMapOf<String, EpisodeRow>()
+        var offset = 0
+        while (true) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val page = dao.searchLibraryPage(LibrarySearch.query(text, filters.pendingOnly, offset))
+            page.filter { (!filters.downloadedOnly || it.episode.id in downloaded) && filters.duration.accepts(it.episode.duration) }
+                .forEach { found[it.episode.id] = it }
+            if (found.size > 200 || page.size < 100) break
+            offset += page.size
+        }
+        LibrarySearchResult(found.values.take(200), found.size > 200)
+    }
     fun podcast(feedUrl: String): Flow<PodcastEntity?> = gated { dao.podcast(feedUrl) }
     suspend fun podcastList() = io { dao.podcastList() }
     suspend fun subscribe(podcast: PodcastSearchResult) = io { dao.insertPodcasts(listOf(PodcastEntity.from(podcast))) }

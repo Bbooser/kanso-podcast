@@ -54,7 +54,7 @@ private data class LocalDownload(val id: Long, val title: String, val status: In
     val active get() = status in listOf(DownloadManager.STATUS_PENDING, DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PAUSED)
 }
 
-private enum class DownloadFilter(val label: String) { All("Todas"), Ready("Listas"), Active("En proceso"), Failed("Fallidas") }
+private enum class DownloadFilter(val label: String) { All("Todas"), Ready("Listas"), Retained("Conservadas"), Active("En proceso"), Failed("Fallidas") }
 
 @Composable internal fun DownloadsScreen(player: PlayerConnection, modifier: Modifier, onBack: (() -> Unit)? = null) {
     val context = LocalContext.current
@@ -90,6 +90,7 @@ private enum class DownloadFilter(val label: String) { All("Todas"), Ready("List
     val visible = downloads.filter { d -> when (filter) {
         DownloadFilter.All -> true
         DownloadFilter.Ready -> d.available
+        DownloadFilter.Retained -> episodeIds[d.id] in retained
         DownloadFilter.Failed -> failedDownload(d.status, d.available)
         DownloadFilter.Active -> d.status in listOf(DownloadManager.STATUS_PENDING, DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PAUSED)
     } && matchesDownload(query, d.title, podcastTitles[d.id].orEmpty()) }
