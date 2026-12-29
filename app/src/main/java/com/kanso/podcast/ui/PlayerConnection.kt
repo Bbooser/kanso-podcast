@@ -115,15 +115,15 @@ internal class PlayerConnection(private val context: Context) {
     private var pending: PendingPlay? = null
     private var sourceRequest = 0
 
-    private suspend fun mediaItemFor(e: EpisodeEntity, podcastTitle: String, fallbackArtwork: String?, localUris: Map<String, Uri>? = null) = withContext(Dispatchers.IO) {
-        MediaItem.Builder().setMediaId(e.id).setUri(if (casting) Uri.parse(e.audioUrl) else if (localUris != null) localUris[e.id] ?: Uri.parse(e.audioUrl) else EpisodeDownloads.playableUri(context, e.id, e.audioUrl))
+    private fun mediaItemFor(e: EpisodeEntity, podcastTitle: String, fallbackArtwork: String?): MediaItem {
+        // Keep a durable URL in the timeline. The service resolves the downloaded
+        // file when opening audio, including notification/Auto playback and seeks.
+        return MediaItem.Builder().setMediaId(e.id).setUri(e.audioUrl)
             .setMediaMetadata(MediaMetadata.Builder().setTitle(e.title).setArtist(podcastTitle).setArtworkUri((e.artworkUrl ?: fallbackArtwork)?.let(Uri::parse)).build()).build()
     }
 
-    private suspend fun mediaItemsFor(rows: List<EpisodeRow>): List<MediaItem> = withContext(Dispatchers.IO) {
-        val local = if (casting) emptyMap() else EpisodeDownloads.localUris(context, rows.map { it.episode.id }.toSet())
-        rows.map { mediaItemFor(it.episode, it.podcastTitle.orEmpty(), it.podcastArtwork, local) }
-    }
+    private fun mediaItemsFor(rows: List<EpisodeRow>): List<MediaItem> =
+        rows.map { mediaItemFor(it.episode, it.podcastTitle.orEmpty(), it.podcastArtwork) }
 
     /** Plays [e] next to the current item without clearing the queue (or jumps to it if already queued). */
     fun play(e: EpisodeEntity, podcastTitle: String, fallbackArtwork: String? = null, startMs: Long? = null) {
@@ -251,7 +251,27 @@ internal class PlayerConnection(private val context: Context) {
             }
         }
     }
-    fun playQueued(displayIndex: Int) { val c = controller ?: return; val actual = c.currentMediaItemIndex + 1 + displayIndex; if (actual in 0 until c.mediaItemCount) { c.seekTo(actual, 0); c.play() } }
+    fun playQueued(id: String) {
+        val c = controller ?: return
+        val request = ++sourceRequest
+        preparing = true; error = null
+        scope.launch {
+            val episode = repo.episode(id)
+            if (request != sourceRequest || controller !== c) return@launch
+            // Resolve identity after Room returns: reordering/automatic advancement
+            // may have changed the index while the request was suspended.
+            val actual = (0 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId == id }
+            if (actual == null) { preparing = false; notifyAction("El episodio ya no está en la cola"); return@launch }
+            val saved = com.kanso.podcast.playback.queueResumePosition(c.currentMediaItem?.mediaId, id,
+                c.currentPosition, episode?.progressMs ?: 0L, episode?.listened ?: false)
+            if (episode != null) {
+                val old = c.getMediaItemAt(actual)
+                c.replaceMediaItem(actual, mediaItemFor(episode, old.mediaMetadata.artist?.toString().orEmpty(), old.mediaMetadata.artworkUri?.toString()))
+            }
+            c.seekTo(actual, saved); c.prepare(); c.play()
+            preparing = false; openRequest++
+        }
+    }
     /** Replaces the queue with [rows] (e.g. "Reproducir todo" in a playlist). */
     fun playAll(rows: List<EpisodeRow>) {
         val c = controller ?: return
@@ -271,6 +291,13 @@ internal class PlayerConnection(private val context: Context) {
         val base = c.currentMediaItemIndex + 1
         val from = base + fromDisplay; val to = base + toDisplay
         if (from != to && from in 0 until c.mediaItemCount && to in base until c.mediaItemCount) c.moveMediaItem(from, to)
+    }
+    fun moveQueued(id: String, delta: Int) {
+        val c = controller ?: return
+        val base = c.currentMediaItemIndex + 1
+        val actual = (base until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId == id } ?: return
+        val target = actual + delta
+        if (target in base until c.mediaItemCount) c.moveMediaItem(actual, target)
     }
     fun editQueued(ids: Set<String>, action: com.kanso.podcast.data.QueueBulkEdit) {
         val c = controller ?: return

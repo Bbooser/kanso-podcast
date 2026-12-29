@@ -61,6 +61,8 @@ import androidx.compose.ui.zIndex
     val upNext = player.upNext
     val context = LocalContext.current
     var selection by remember { mutableStateOf<Set<String>?>(null) }
+    var selectedEpisode by remember { mutableStateOf<String?>(null) }
+    QueuedEpisodeSheet(selectedEpisode, player) { selectedEpisode = null }
     val selected = selection
     androidx.activity.compose.BackHandler(enabled = selected != null) { selection = null }
     LaunchedEffect(upNext.map { it.id }) { selection = selection?.intersect(upNext.map { it.id }.toSet()) }
@@ -118,9 +120,9 @@ import androidx.compose.ui.zIndex
                     Row(Modifier.fillMaxWidth().zIndex(if (dragging) 1f else 0f).graphicsLayer { translationY = if (dragging) dragOffset else 0f; shadowElevation = if (dragging) 12f else 0f }
                         .clip(Kanso.art).background(if (dragging) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.background)
                         .onSizeChanged { rowHeight = it.height.coerceAtLeast(1) }
-                        .clickable { if (selected != null) toggleSelected(q.id) else player.playQueued(index) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        .clickable { if (selected != null) toggleSelected(q.id) else selectedEpisode = q.id }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (selected != null) Checkbox(checked = q.id in selected, onCheckedChange = { toggleSelected(q.id) })
-                        else Icon(Icons.Outlined.DragHandle, "Arrastrar para reordenar", Modifier.size(40.dp).padding(8.dp).pointerInput(upNext.size) {
+                        else Icon(Icons.Outlined.DragHandle, "Arrastrar para reordenar", Modifier.size(48.dp).padding(12.dp).pointerInput(upNext.map { it.id }) {
                             detectDragGesturesAfterLongPress(
                                 onDragStart = { dragIndex = index; dragOffset = 0f },
                                 onDrag = { change, amount -> change.consume(); dragOffset += amount.y },
@@ -133,16 +135,7 @@ import androidx.compose.ui.zIndex
                             Text(q.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                             Text(q.podcast, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1)
                         }
-                        var options by remember(q.id) { mutableStateOf(false) }
-                        if (selected == null) Box {
-                            IconButton(onClick = { options = true }) { Icon(Icons.Default.MoreVert, "Opciones de ${q.title}") }
-                            DropdownMenu(options, { options = false }) {
-                                DropdownMenuItem(text = { Text("Reproducir después") }, enabled = index > 0, onClick = { options = false; player.move(index, 0) })
-                                DropdownMenuItem(text = { Text("Subir un lugar") }, enabled = index > 0, onClick = { options = false; player.move(index, index - 1) })
-                                DropdownMenuItem(text = { Text("Bajar un lugar") }, enabled = index < upNext.lastIndex, onClick = { options = false; player.move(index, index + 1) })
-                                DropdownMenuItem(text = { Text("Quitar de la cola") }, onClick = { options = false; player.removeQueued(index) })
-                            }
-                        }
+                        if (selected == null) QueueRowActions(player, q, index, upNext.lastIndex)
                     }
                 }
                 item { Text("Mantén presionado ≡ y arrastra para reordenar.", Modifier.fillMaxWidth().padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = muted, textAlign = TextAlign.Center) }

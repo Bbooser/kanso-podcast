@@ -326,9 +326,14 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
     val muted = MaterialTheme.colorScheme.onSurface.copy(.55f)
     val upNext = player.upNext
     var selection by remember { mutableStateOf<Set<String>?>(null) }
+    var selectedEpisode by remember { mutableStateOf<String?>(null) }
     val selected = selection
     LaunchedEffect(upNext.map { it.id }, tab) { selection = if (tab != PlayerTab.Queue) null else selection?.intersect(upNext.map { it.id }.toSet()) }
     fun toggleSelected(id: String) { selection = selection.orEmpty().let { if (id in it) it - id else it + id } }
+    if (selectedEpisode != null) {
+        QueuedEpisodeSheet(selectedEpisode, player) { selectedEpisode = null }
+        return
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false), containerColor = MaterialTheme.colorScheme.background) {
         ScrollableTabRow(selectedTabIndex = tabs.indexOf(tab).coerceAtLeast(0), containerColor = Color.Transparent, edgePadding = Kanso.screenPadding, divider = {}) {
             tabs.forEach { t -> Tab(tab == t, onClick = { onTab(t) }, text = { Text(t.label) }) }
@@ -339,15 +344,11 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
                 PlayerTab.Queue -> {
                     if (upNext.isEmpty()) item { Text("No hay nada en la cola. Desliza a la derecha un episodio para añadirlo.", color = muted, textAlign = TextAlign.Center) }
                     itemsIndexed(upNext, key = { i, q -> "q$i:${q.id}" }) { index, q ->
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { if (selected != null) toggleSelected(q.id) else player.playQueued(index) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { if (selected != null) toggleSelected(q.id) else selectedEpisode = q.id }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (selected != null) Checkbox(q.id in selected, onCheckedChange = { toggleSelected(q.id) })
                             Artwork(q.artwork, q.title, 44.dp, RoundedCornerShape(10.dp)); Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) { Text(q.title, maxLines = 2, overflow = TextOverflow.Ellipsis); Text(q.podcast, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1) }
-                            if (selected == null) {
-                            IconButton(onClick = { player.move(index, index - 1) }, enabled = index > 0) { Icon(Icons.Default.KeyboardArrowUp, "Subir en la cola") }
-                            IconButton(onClick = { player.move(index, index + 1) }, enabled = index < upNext.lastIndex) { Icon(Icons.Default.KeyboardArrowDown, "Bajar en la cola") }
-                            IconButton(onClick = { player.removeQueued(index) }) { Icon(Icons.Outlined.Close, "Quitar de la cola") }
-                            }
+                            if (selected == null) QueueRowActions(player, q, index, upNext.lastIndex)
                         }
                     }
                 }

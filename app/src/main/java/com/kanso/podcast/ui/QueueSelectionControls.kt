@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -30,6 +32,21 @@ import com.kanso.podcast.data.QueueBulkEdit
             listOf("Siguientes" to QueueBulkEdit.NEXT, "Al final" to QueueBulkEdit.LAST, "Quitar" to QueueBulkEdit.REMOVE).forEach { (label, action) ->
                 TextButton(enabled = selected.isNotEmpty() && player.controller != null, onClick = { player.editQueued(selected, action); onSelection(null); onApplied() }) { Text(label) }
             }
+        }
+    }
+}
+
+@Composable internal fun QueueRowActions(player: PlayerConnection, item: QueueItem, index: Int, lastIndex: Int) {
+    var options by remember(item.id) { mutableStateOf(false) }
+    IconButton(onClick = { player.playQueued(item.id) }) { Icon(Icons.Default.PlayArrow, "Reproducir ${item.title}") }
+    Box {
+        IconButton(onClick = { options = true }) { Icon(Icons.Default.MoreVert, "Ordenar o quitar ${item.title}") }
+        DropdownMenu(options, { options = false }) {
+            DropdownMenuItem(text = { Text("Reproducir siguiente") }, enabled = index > 0, onClick = { options = false; player.editQueued(setOf(item.id), QueueBulkEdit.NEXT) })
+            DropdownMenuItem(text = { Text("Subir un lugar") }, enabled = index > 0, onClick = { options = false; player.moveQueued(item.id, -1) })
+            DropdownMenuItem(text = { Text("Bajar un lugar") }, enabled = index < lastIndex, onClick = { options = false; player.moveQueued(item.id, 1) })
+            DropdownMenuItem(text = { Text("Mover al final") }, enabled = index < lastIndex, onClick = { options = false; player.editQueued(setOf(item.id), QueueBulkEdit.LAST) })
+            DropdownMenuItem(text = { Text("Quitar de la cola") }, onClick = { options = false; player.editQueued(setOf(item.id), QueueBulkEdit.REMOVE) })
         }
     }
 }

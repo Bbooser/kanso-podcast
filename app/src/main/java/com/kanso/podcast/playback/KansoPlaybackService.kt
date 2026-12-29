@@ -215,6 +215,7 @@ class KansoPlaybackService : MediaLibraryService() {
             }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 retryAttempt = 0
+                resolvedSource = null
                 val previous = currentEpisodeId
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && previous != null) markFinished(previous)
                 currentEpisodeId = mediaItem?.mediaId
@@ -271,8 +272,10 @@ class KansoPlaybackService : MediaLibraryService() {
     }
 
     private suspend fun localized(item: MediaItem): MediaItem = withContext(Dispatchers.IO) {
-        val uri = EpisodeDownloads.localFile(this@KansoPlaybackService, item.mediaId)?.let(Uri::fromFile)
-        if (uri == null) item else item.buildUpon().setUri(uri).build()
+        // Recover URLs from legacy local-only timelines; choose the actual local
+        // file in OfflineAudioResolver at open time, never freeze a file path here.
+        val remote = repo.episode(item.mediaId)?.audioUrl
+        if (remote == null) item else item.buildUpon().setUri(remote).build()
     }
 
     /** Cast receivers cannot read local files and need a MIME type, so always send the remote URL. */
@@ -377,11 +380,9 @@ class KansoPlaybackService : MediaLibraryService() {
         runCatching {
             val entries = repo.queue()
             if (entries.isNotEmpty() && player.mediaItemCount == 0) {
-                val local = withContext(Dispatchers.IO) { EpisodeDownloads.localUris(this@KansoPlaybackService, entries.map { it.episodeId }.toSet()) }
                 val items = entries.map { e ->
                     val remote = repo.episode(e.episodeId)?.audioUrl ?: e.uri
-                    val uri = local[e.episodeId] ?: Uri.parse(remote)
-                    MediaItem.Builder().setMediaId(e.episodeId).setUri(uri)
+                    MediaItem.Builder().setMediaId(e.episodeId).setUri(remote)
                         .setMediaMetadata(MediaMetadata.Builder().setTitle(e.title).setArtist(e.artist).setArtworkUri(e.artworkUrl?.let(Uri::parse)).build()).build()
                 }
                 val index = restoredQueueIndex(entries.map { it.episodeId }, prefs.getString("episode_id", null), prefs.getInt("index", 0))

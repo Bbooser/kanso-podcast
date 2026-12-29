@@ -57,20 +57,11 @@ private enum class Section(val label: String, val icon: ImageVector) {
     UpNext("A continuación", Icons.AutoMirrored.Outlined.QueueMusic), Profile("Perfil", Icons.Outlined.Person)
 }
 
-/** Screens stacked on top of a tab; Back pops them in order. */
-private sealed interface Overlay {
-    data class Podcast(val podcast: PodcastSearchResult) : Overlay
-    data class Folder(val name: String) : Overlay
-    data class Playlist(val id: Long) : Overlay
-    data class Page(val page: ProfilePage) : Overlay
-    data object Search : Overlay
-}
-
 /** App shell: five tabs, the floating mini player and stacked detail screens. */
 @Composable fun KansoApp(dark: Boolean, palette: KansoPalette, onDarkChange: (Boolean) -> Unit, onPaletteChange: (KansoPalette) -> Unit) {
     var section by rememberSaveable { mutableStateOf(Section.Podcasts) }
     val tabState = rememberSaveableStateHolder()
-    val stack = remember { mutableStateListOf<Overlay>() }
+    val stack = rememberSaveable(saver = OverlayStackSaver) { mutableStateListOf<Overlay>() }
     var showPlayer by rememberSaveable { mutableStateOf(false) }
     val player = rememberPlayerConnection()
     val snackbar = remember { SnackbarHostState() }

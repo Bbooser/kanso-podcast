@@ -155,7 +155,7 @@ internal fun remainingMs(e: EpisodeEntity): Long { val total = parseDurationMs(e
 
 /** Episode details and actions. Looks up the latest state by id so toggles update immediately. */
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun EpisodeSheet(row: EpisodeRow, player: PlayerConnection, downloaded: Boolean, onDismiss: () -> Unit, onOpenPodcast: ((PodcastSearchResult) -> Unit)?) {
+@Composable internal fun EpisodeSheet(row: EpisodeRow, player: PlayerConnection, downloaded: Boolean, onDismiss: () -> Unit, onOpenPodcast: ((PodcastSearchResult) -> Unit)?, queued: Boolean = false) {
     val e = row.episode; val actions = rememberEpisodeActions(); val title = row.podcastTitle.orEmpty()
     val archiveRepo = rememberEpisodeRepository()
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
@@ -173,14 +173,19 @@ internal fun remainingMs(e: EpisodeEntity): Long { val total = parseDurationMs(e
             }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { player.play(e, title, row.podcastArtwork); onDismiss() }, Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) { Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(if (e.progressMs > 0 && !e.listened) "Continuar ahora" else "Reproducir ahora") }
-                    FilledTonalButton(onClick = { player.enqueue(e, title, row.podcastArtwork); onDismiss() }, Modifier.fillMaxWidth(), enabled = player.controller != null) { Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, null); Spacer(Modifier.width(6.dp)); Text("Agregar al final de la cola") }
+                    Button(onClick = { if (queued) player.playQueued(e.id) else player.play(e, title, row.podcastArtwork); onDismiss() }, Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) { Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(if (e.progressMs > 0 && !e.listened) "Continuar ahora" else "Reproducir ahora") }
+                    FilledTonalButton(onClick = { if (queued) player.editQueued(setOf(e.id), com.kanso.podcast.data.QueueBulkEdit.LAST) else player.enqueue(e, title, row.podcastArtwork); onDismiss() }, Modifier.fillMaxWidth(), enabled = player.controller != null) { Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, null); Spacer(Modifier.width(6.dp)); Text(if (queued) "Mover al final de la cola" else "Agregar al final de la cola") }
                 }
             }
             item {
                 OutlinedButton(onClick = { player.enqueueNext(e, title, row.podcastArtwork); onDismiss() },
                     enabled = player.controller != null && player.episodeId != e.id, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.AutoMirrored.Outlined.PlaylistPlay, null); Spacer(Modifier.width(8.dp)); Text("Reproducir siguiente")
+                }
+            }
+            if (queued) item {
+                TextButton(onClick = { player.editQueued(setOf(e.id), com.kanso.podcast.data.QueueBulkEdit.REMOVE); onDismiss() }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Outlined.PlaylistRemove, null); Spacer(Modifier.width(8.dp)); Text("Quitar de la cola")
                 }
             }
             item { EpisodeDownloadControls(e, title, player) }
