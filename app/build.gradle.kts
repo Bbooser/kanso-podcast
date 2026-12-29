@@ -1,8 +1,32 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
+}
+
+val uploadProperties = Properties().apply {
+    val config = rootProject.file("keystore.properties")
+    if (config.isFile) config.inputStream().use(::load)
+}
+fun uploadValue(environment: String, property: String): String? =
+    providers.environmentVariable(environment).orNull?.takeIf { it.isNotBlank() }
+        ?: uploadProperties.getProperty(property)?.takeIf { it.isNotBlank() }
+val uploadStore = uploadValue("KANSO_UPLOAD_STORE_FILE", "storeFile")
+val uploadStorePassword = uploadValue("KANSO_UPLOAD_STORE_PASSWORD", "storePassword")
+val uploadAlias = uploadValue("KANSO_UPLOAD_KEY_ALIAS", "keyAlias")
+val uploadKeyPassword = uploadValue("KANSO_UPLOAD_KEY_PASSWORD", "keyPassword")
+val hasUploadSigning = listOf(uploadStore, uploadStorePassword, uploadAlias, uploadKeyPassword).all { it != null }
+
+val validateUploadSigning = tasks.register("validateUploadSigning") {
+    group = "verification"
+    description = "Checks local release signing configuration without printing secrets."
+    doLast {
+        check(hasUploadSigning) { "Firma de release incompleta. Configura KANSO_UPLOAD_STORE_FILE, KANSO_UPLOAD_STORE_PASSWORD, KANSO_UPLOAD_KEY_ALIAS y KANSO_UPLOAD_KEY_PASSWORD, o keystore.properties local. No se genera una release sin firma." }
+        check(rootProject.file(uploadStore!!).isFile) { "El archivo de la clave de subida no existe. Revisa storeFile / KANSO_UPLOAD_STORE_FILE." }
+    }
 }
 
 android {
@@ -13,10 +37,20 @@ android {
         applicationId = "com.kanso.podcast"
         minSdk = 26
         targetSdk = 36
-        versionCode = 47
-        versionName = "0.4.29"
+        versionCode = 48
+        versionName = "0.4.30"
     }
 
+    if (hasUploadSigning) signingConfigs.create("upload") {
+        storeFile = rootProject.file(uploadStore!!)
+        storePassword = uploadStorePassword
+        keyAlias = uploadAlias
+        keyPassword = uploadKeyPassword
+    }
+    buildTypes.getByName("release") {
+        isDebuggable = false
+        if (hasUploadSigning) signingConfig = signingConfigs.getByName("upload")
+    }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -28,6 +62,8 @@ android {
     // Room schemas as debug assets so MigrationTestHelper can read them under Robolectric.
     sourceSets { getByName("debug").assets.srcDir("$projectDir/schemas") }
 }
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(validateUploadSigning) }
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 dependencies {

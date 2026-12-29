@@ -11,3 +11,7 @@ captures/
 externalNativeBuild/
 app/release/
 outputs/
+keystore.properties
+**/keystore.properties
+*.jks
+*.keystore

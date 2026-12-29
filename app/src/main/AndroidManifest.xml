@@ -8,6 +8,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
+        android:name=".KansoApplication"
         android:allowBackup="true"
         android:networkSecurityConfig="@xml/network_security_config"
         android:icon="@drawable/ic_launcher"

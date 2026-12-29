@@ -52,7 +52,7 @@ import kotlinx.coroutines.launch
 internal enum class ProfilePage(val label: String, val icon: ImageVector) {
     Stats("Estadísticas", Icons.Outlined.Insights), Downloads("Descargas", Icons.Outlined.Download), Archived("Archivos", Icons.Outlined.Inventory2),
     Starred("Destacado", Icons.Outlined.StarBorder), Bookmarks("Marcadores", Icons.Outlined.BookmarkBorder), History("Historial de elementos escuchados", Icons.Outlined.History),
-    Automation("Actividad automática", Icons.Outlined.ManageHistory), Settings("Ajustes", Icons.Outlined.Settings)
+    Automation("Actividad automática", Icons.Outlined.ManageHistory), Support("Ayuda y reportes", Icons.Outlined.BugReport), Settings("Ajustes", Icons.Outlined.Settings)
 }
 
 internal class ProfileViewModel(app: android.app.Application) : AndroidViewModel(app) {

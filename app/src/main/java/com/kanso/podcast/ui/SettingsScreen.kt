@@ -186,9 +186,9 @@ internal class SettingsViewModel(app: android.app.Application) : AndroidViewMode
         Text("Diagnóstico", fontWeight = FontWeight.SemiBold)
         DiagnosticLine("Biblioteca", "$subscriptionCount suscripciones")
         DiagnosticLine("Descargas", downloads?.let { "$it elementos" } ?: "Cargando…")
-        DiagnosticLine("Almacenamiento", "Base de datos local (Room)")
-        DiagnosticLine("Android Auto", "Navegación y búsqueda")
-        DiagnosticLine("Widget", "Controles habilitados")
+        DiagnosticLine("Versión", "${com.kanso.podcast.BuildConfig.VERSION_NAME} (${com.kanso.podcast.BuildConfig.VERSION_CODE})")
+        DiagnosticLine("Android", "API ${android.os.Build.VERSION.SDK_INT}")
+        Text("Para revisar o compartir errores, abre Perfil → Ayuda y reportes.", style = MaterialTheme.typography.bodySmall)
     }
 }
 @Composable private fun DiagnosticLine(label: String, value: String) { Row(Modifier.fillMaxWidth()) { Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface.copy(.65f)); Text(value, fontWeight = FontWeight.Medium) } }

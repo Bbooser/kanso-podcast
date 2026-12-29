@@ -76,6 +76,7 @@ internal class PlayerConnection(private val context: Context) {
         preparing = false
         error = "No pudimos preparar el episodio. Intenta de nuevo."
         android.util.Log.e("KansoPlayer", "Playback command failed", failure)
+        com.kanso.podcast.diagnostics.LocalDiagnostics.record(context, com.kanso.podcast.diagnostics.DiagnosticKind.COMMAND, failure)
     }
     var controller: MediaController? = null
     var title by mutableStateOf("")

@@ -185,6 +185,10 @@ class KansoPlaybackService : MediaLibraryService() {
     }
 
     private val listener = object : Player.Listener {
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                com.kanso.podcast.diagnostics.LocalDiagnostics.record(this@KansoPlaybackService,
+                    com.kanso.podcast.diagnostics.DiagnosticKind.AUDIO, error, error.errorCode)
+            }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (!playWhenReady) { retryAttempt = 0; saveEpisodeProgress(); persistSession(); publishExtras() }
                 if (playWhenReady && active.playbackState == Player.STATE_IDLE && active.mediaItemCount > 0) active.prepare()
@@ -398,6 +402,7 @@ class KansoPlaybackService : MediaLibraryService() {
         }.getOrElse { failure ->
             if (failure is kotlinx.coroutines.CancellationException) throw failure
             android.util.Log.e("KansoPlayer", "Could not restore playback; preserving the saved session", failure)
+            com.kanso.podcast.diagnostics.LocalDiagnostics.record(this@KansoPlaybackService, com.kanso.podcast.diagnostics.DiagnosticKind.RESTORE, failure)
             return
         }
         currentEpisodeId = player.currentMediaItem?.mediaId

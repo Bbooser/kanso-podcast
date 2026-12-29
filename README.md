@@ -1,4 +1,4 @@
-# Kanso Podcast 0.4.29
+# Kanso Podcast 0.4.30
 Una experiencia de podcast serena: menos mantenimiento, más escucha.
 
 App Android nativa en Kotlin + Jetpack Compose (Material 3), minSdk 26, targetSdk 36.
@@ -41,6 +41,14 @@ Se permite HTTP en claro (vía `res/xml/network_security_config.xml`) solo porqu
 
 ## Compilar
 JDK 17+ (probado con 21) y Android SDK 36: `./gradlew assembleDebug`.
+
+## Novedades 0.4.30
+- Perfil → Ayuda y reportes: vista previa, descripción manual, compartir mediante Android y guardar como .txt. No envía información automáticamente.
+- Guarda localmente los últimos diez cierres Java/Kotlin y errores de audio, órdenes y restauración. Excluye mensajes de excepción, enlaces, títulos y biblioteca; los registros quedan fuera de los respaldos.
+- Incluye versión, modelo, Android, conectividad, notificaciones, optimización de batería y estado genérico del reproductor. El reporte aclara que no detecta todos los bloqueos o cierres del sistema.
+- Configuración de firma release por variables KANSO_UPLOAD_* o keystore.properties ignorado. Una release falla si falta la clave; no utiliza la firma debug como sustituto.
+- [Guía de beta y pruebas físicas pendientes](docs/BETA.md), con instrucciones de reporte y firma. No se ha publicado en Play Console.
+- `versionName 0.4.30`, `versionCode 48`.
 
 ## Novedades 0.4.29
 - Tocar un episodio en A continuación o en la cola de Now Playing abre la ficha común: continuar/reproducir, siguiente, mover al final, quitar, descargar y marcar. Un botón de reproducción directa permanece en cada fila.
