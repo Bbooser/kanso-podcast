@@ -1,4 +1,4 @@
-# Beta cerrada · Kanso Podcast 0.4.30 (48)
+# Beta cerrada · Kanso Podcast 0.4.31 (49)
 
 Esta versión prepara la recogida de fallos. No constituye una certificación de estabilidad ni una publicación en Play Console.
 
@@ -53,5 +53,8 @@ Registrar dispositivo, Android, versión, fecha y resultado real para cada fila.
 | Archivar/borrar por reglas | Respeta favoritos, conservados y episodio actual | Pendiente |
 | Widget, Android Auto y Chromecast | Transporte y continuidad probados en sus dispositivos reales | Pendiente |
 | Reporte con/sin errores y sin red | Vista previa, exportación y borrado local funcionan | Pendiente |
+| Arranque en frío con biblioteca grande | Se recuperan metadatos y portadas; registrar hitos de Ayuda y reportes y tiempo observado | Pendiente |
+| Descargar al reproducir, Wi-Fi y datos | Una solicitud por episodio activo; solo Wi-Fi espera red sin consumo medido; no duplica archivos | Pendiente |
+| Descargar al reproducir desactivado o con límites | No inicia nuevas solicitudes; archivo actual sigue reproduciéndose | Pendiente |
 
 Empezar con un grupo reducido. Corregir los cierres, bloqueos de reproducción y pérdidas de datos antes de ampliar la prueba. Registrar como pendiente cualquier integración que no haya podido comprobarse en equipo real. El cumplimiento de requisitos de Play Console, la ficha, privacidad y declaraciones debe revisarse antes de subir una release; este documento no reemplaza esa revisión.

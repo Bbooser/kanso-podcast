@@ -15,7 +15,7 @@ import java.util.Collections
 import java.util.IdentityHashMap
 
 internal enum class DiagnosticKind(val label: String) {
-    CRASH("Cierre inesperado"), AUDIO("Error de audio"), COMMAND("Orden de reproducción"), RESTORE("Restauración de sesión")
+    CRASH("Cierre inesperado"), AUDIO("Error de audio"), COMMAND("Orden de reproducción"), RESTORE("Restauración de sesión"), DOWNLOAD("Error de descarga")
 }
 
 internal data class DiagnosticEvent(val time: Long, val kind: DiagnosticKind, val version: String, val code: Int?, val trace: String)

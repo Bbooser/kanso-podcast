@@ -33,7 +33,7 @@ interface KansoDao {
     suspend fun setPodcastSettings(feedUrl: String, speed: Float?, intro: Int, outro: Int, sort: String, notify: Boolean)
     @Query("SELECT * FROM podcasts WHERE feedUrl = :feedUrl") suspend fun podcastOnce(feedUrl: String): PodcastEntity?
     @Query("SELECT p.* FROM podcasts p JOIN episodes e ON e.podcastFeedUrl = p.feedUrl WHERE e.id = :episodeId") suspend fun podcastForEpisode(episodeId: String): PodcastEntity?
-    @Query("UPDATE podcasts SET title = CASE WHEN title = '' OR title = feedUrl THEN :title ELSE title END, author = CASE WHEN author = '' OR author = :placeholder THEN :author ELSE author END, artworkUrl = COALESCE(artworkUrl, :artwork), genre = CASE WHEN (genre = '' OR genre = 'Podcast') AND :genre <> '' THEN :genre ELSE genre END WHERE feedUrl = :feedUrl")
+    @Query("UPDATE podcasts SET title = CASE WHEN title = '' OR title = feedUrl THEN :title ELSE title END, author = CASE WHEN author = '' OR author = :placeholder THEN :author ELSE author END, artworkUrl = COALESCE(artworkUrl, :artwork), genre = CASE WHEN (genre = '' OR genre = 'Podcast') AND :genre <> '' THEN :genre ELSE genre END WHERE feedUrl = :feedUrl AND (((title = '' OR title = feedUrl) AND title IS NOT :title) OR ((author = '' OR author = :placeholder) AND author IS NOT :author) OR (artworkUrl IS NULL AND :artwork IS NOT NULL) OR ((genre = '' OR genre = 'Podcast') AND :genre <> '' AND genre IS NOT :genre))")
     suspend fun fillPodcastMetadata(feedUrl: String, title: String, author: String, artwork: String?, placeholder: String, genre: String)
     @Query("SELECT COUNT(*) FROM episodes WHERE podcastFeedUrl = :feedUrl") suspend fun episodeCount(feedUrl: String): Int
     @Query("SELECT name FROM folders ORDER BY name COLLATE NOCASE") fun folders(): Flow<List<String>>
@@ -57,6 +57,8 @@ interface KansoDao {
     // Episodes
     @Query("SELECT * FROM episodes WHERE podcastFeedUrl = :feedUrl ORDER BY publishedAt DESC, sortIndex ASC") fun episodesFor(feedUrl: String): Flow<List<EpisodeEntity>>
     @Query("SELECT * FROM episodes WHERE podcastFeedUrl = :feedUrl ORDER BY publishedAt DESC, sortIndex ASC") suspend fun episodeListFor(feedUrl: String): List<EpisodeEntity>
+    @Query("SELECT id, podcastFeedUrl, title, description, audioUrl, published, publishedAt, duration, artworkUrl, sortIndex, chaptersUrl, transcriptUrl, transcriptType FROM episodes WHERE podcastFeedUrl = :feedUrl")
+    suspend fun episodeMetadataFor(feedUrl: String): List<EpisodeMetadata>
     @Query("SELECT * FROM episodes WHERE id = :id") suspend fun episode(id: String): EpisodeEntity?
     @Query("$ROW WHERE e.id = :id") suspend fun episodeRow(id: String): EpisodeRow?
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertEpisodes(items: List<EpisodeEntity>): List<Long>
@@ -163,6 +165,8 @@ interface KansoDao {
 
     // Queue
     @Query("SELECT * FROM queue ORDER BY position") suspend fun queue(): List<QueueEntry>
+    @Query("SELECT q.position, q.episodeId, COALESCE(NULLIF(e.audioUrl, ''), q.uri) AS uri, q.title, q.artist, q.artworkUrl, e.duration AS duration FROM queue q LEFT JOIN episodes e ON e.id = q.episodeId ORDER BY q.position")
+    suspend fun restorableQueue(): List<QueueRestoreRow>
     @Query("DELETE FROM queue") suspend fun clearQueue()
     @Insert suspend fun insertQueue(items: List<QueueEntry>)
     @Transaction suspend fun replaceQueue(items: List<QueueEntry>) { clearQueue(); insertQueue(items) }

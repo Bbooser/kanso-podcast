@@ -54,6 +54,9 @@ class KansoPlaybackService : MediaLibraryService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val handler = Handler(Looper.getMainLooper())
     private var restored = false
+    private var restoringSession = true
+    private var restorationFailed = false
+    private val playbackDownloadAttempts = mutableSetOf<String>()
     private lateinit var sourceResolver: OfflineAudioResolver
     private var resolvedSource: Pair<String, Boolean>? = null
     private var retryAttempt = 0
@@ -197,6 +200,7 @@ class KansoPlaybackService : MediaLibraryService() {
                 if (events.contains(Player.EVENT_TIMELINE_CHANGED)) {
                     sourceResolver.register((0 until player.mediaItemCount).map { player.getMediaItemAt(it) })
                 }
+                if (!restored && !restoringSession && player.mediaItemCount > 0) { restored = true; restorationFailed = false }
                 if (!restored) return
                 publishExtras()
                 persistSession()
@@ -207,6 +211,17 @@ class KansoPlaybackService : MediaLibraryService() {
                 if (!isPlaying) trackStats()
                 saveEpisodeProgress(); flushStats(); resetTick()
                 if (isPlaying) handler.postDelayed(progressRunnable, TICK_MS)
+                if (isPlaying && getSharedPreferences("automation", MODE_PRIVATE).getBoolean("download_on_play", true)) {
+                    active.currentMediaItem?.mediaId?.let { id ->
+                        if (playbackDownloadAttempts.add(id)) scope.launch(Dispatchers.IO) {
+                            try { com.kanso.podcast.data.downloadOnPlayback(this@KansoPlaybackService, id) }
+                            catch (failure: Exception) {
+                                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                                com.kanso.podcast.diagnostics.LocalDiagnostics.record(this@KansoPlaybackService, com.kanso.podcast.diagnostics.DiagnosticKind.DOWNLOAD, failure)
+                            }
+                        }
+                    }
+                }
             }
             override fun onAudioSessionIdChanged(audioSessionId: Int) { applyEffects() }
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
@@ -348,6 +363,8 @@ class KansoPlaybackService : MediaLibraryService() {
             putBoolean(EXTRA_TRIM_SILENCE, prefs.getBoolean("trim_silence", false)); putInt(EXTRA_BOOST, prefs.getInt("boost", 0))
             putBoolean(EXTRA_CASTING, session.player !== player)
             putInt("retry_attempt", retryAttempt)
+            putBoolean("restoring_session", restoringSession)
+            putBoolean("restoration_failed", restorationFailed)
             putBoolean("local_source", active === player && (active.currentMediaItem?.localConfiguration?.uri?.scheme == "file" ||
                 resolvedSource?.let { it.first == active.currentMediaItem?.mediaId && it.second } == true))
         })
@@ -371,7 +388,16 @@ class KansoPlaybackService : MediaLibraryService() {
     private fun persistSession() {
         // A controller can close while Room is still restoring the previous session.
         if (!restored && active.mediaItemCount == 0) return
-        getSharedPreferences("playback_session", MODE_PRIVATE).edit()
+        val prefs = getSharedPreferences("playback_session", MODE_PRIVATE)
+        val sameEpisode = prefs.getString("episode_id", null) == active.currentMediaItem?.mediaId
+        val duration = knownPlaybackDuration(active.duration, active.currentMediaItem?.mediaMetadata?.extras?.getLong(EXTRA_EPISODE_DURATION, 0) ?: 0,
+            if (sameEpisode) prefs.getLong("duration", 0) else 0)
+        prefs.edit()
+            .putBoolean("preview_valid", active.currentMediaItem != null)
+            .putString("title", active.currentMediaItem?.mediaMetadata?.title?.toString())
+            .putString("artist", active.currentMediaItem?.mediaMetadata?.artist?.toString())
+            .putString("artwork", active.currentMediaItem?.mediaMetadata?.artworkUri?.toString())
+            .putLong("duration", duration)
             .putString("episode_id", active.currentMediaItem?.mediaId)
             .putInt("index", active.currentMediaItemIndex.coerceAtLeast(0))
             .putLong("position", active.currentPosition.coerceAtLeast(0))
@@ -382,14 +408,15 @@ class KansoPlaybackService : MediaLibraryService() {
     private suspend fun restorePlayback() {
         val prefs = getSharedPreferences("playback_session", MODE_PRIVATE)
         runCatching {
-            val entries = repo.queue()
+            val entries = repo.restorableQueue()
             if (entries.isNotEmpty() && player.mediaItemCount == 0) {
-                val items = entries.map { e ->
-                    val remote = repo.episode(e.episodeId)?.audioUrl ?: e.uri
-                    MediaItem.Builder().setMediaId(e.episodeId).setUri(remote)
-                        .setMediaMetadata(MediaMetadata.Builder().setTitle(e.title).setArtist(e.artist).setArtworkUri(e.artworkUrl?.let(Uri::parse)).build()).build()
+                val items = entries.map { row ->
+                    val e = row.entry
+                    MediaItem.Builder().setMediaId(e.episodeId).setUri(e.uri)
+                        .setMediaMetadata(MediaMetadata.Builder().setTitle(e.title).setArtist(e.artist).setArtworkUri(e.artworkUrl?.let(Uri::parse))
+                            .setExtras(Bundle().apply { putLong(EXTRA_EPISODE_DURATION, com.kanso.podcast.data.LibrarySearch.durationMs(row.duration.orEmpty())) }).build()).build()
                 }
-                val index = restoredQueueIndex(entries.map { it.episodeId }, prefs.getString("episode_id", null), prefs.getInt("index", 0))
+                val index = restoredQueueIndex(entries.map { it.entry.episodeId }, prefs.getString("episode_id", null), prefs.getInt("index", 0))
                 // Loading episode URLs suspends; a controller may have started playback meanwhile.
                 if (player.mediaItemCount == 0) {
                     sourceResolver.register(items)
@@ -403,10 +430,13 @@ class KansoPlaybackService : MediaLibraryService() {
             if (failure is kotlinx.coroutines.CancellationException) throw failure
             android.util.Log.e("KansoPlayer", "Could not restore playback; preserving the saved session", failure)
             com.kanso.podcast.diagnostics.LocalDiagnostics.record(this@KansoPlaybackService, com.kanso.podcast.diagnostics.DiagnosticKind.RESTORE, failure)
+            restoringSession = false; restorationFailed = true; publishExtras()
             return
         }
         currentEpisodeId = player.currentMediaItem?.mediaId
         restored = true
+        restoringSession = false; restorationFailed = false; publishExtras()
+        com.kanso.podcast.diagnostics.StartupTimings.mark("playback_restored")
         // Commands may have arrived while Room was loading. Persist the live timeline,
         // including those commands, instead of leaving the previous queue on disk.
         persistSession()
@@ -435,6 +465,7 @@ class KansoPlaybackService : MediaLibraryService() {
     private fun episodeItem(e: EpisodeEntity, podcastTitle: String?, podcastArtwork: String?): MediaItem =
         MediaItem.Builder().setMediaId(e.id).setUri(e.audioUrl)
             .setMediaMetadata(MediaMetadata.Builder().setTitle(e.title).setArtist(podcastTitle)
+                .setExtras(Bundle().apply { putLong(EXTRA_EPISODE_DURATION, com.kanso.podcast.data.LibrarySearch.durationMs(e.duration)) })
                 .setArtworkUri((e.artworkUrl ?: podcastArtwork)?.let(Uri::parse))
                 .setIsBrowsable(false).setIsPlayable(true).setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE).build()).build()
             .also { sourceResolver.register(listOf(it)) }

@@ -35,6 +35,7 @@ import kotlinx.coroutines.withContext
     LaunchedEffect(revision) {
         technical = null; loading = true
         val snapshot = PlaybackDiagnosticSnapshot(when {
+            player.restoring -> "Recuperando sesión"
             player.controller == null -> "Sin conexión al servicio"
             player.error != null -> "Error"
             player.preparing || player.buffering -> "Cargando"

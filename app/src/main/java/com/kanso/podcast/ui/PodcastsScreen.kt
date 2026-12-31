@@ -354,7 +354,7 @@ internal class PodcastsViewModel(app: android.app.Application) : AndroidViewMode
             Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(x.toInt(), y.toInt()) }.size(with(density) { d.width.toDp() }, with(density) { d.height.toDp() })
                 .zIndex(10f).graphicsLayer { scaleX = 1.1f; scaleY = 1.1f; shadowElevation = 16f; shape = RoundedCornerShape(14.dp); clip = true }.background(MaterialTheme.colorScheme.surfaceVariant)) {
                 if (d.feeds.size > 1) Box(Modifier.matchParentSize().offset(6.dp, 6.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.secondary.copy(.35f)))
-                first?.artworkUrl?.let { AsyncImage(it, null, Modifier.fillMaxSize()) } ?: Text(first?.title.orEmpty(), Modifier.align(Alignment.Center).padding(6.dp), style = MaterialTheme.typography.labelSmall, maxLines = 3)
+                first?.artworkUrl?.let { PodcastImage(it, null, Modifier.fillMaxSize()) } ?: Text(first?.title.orEmpty(), Modifier.align(Alignment.Center).padding(6.dp), style = MaterialTheme.typography.labelSmall, maxLines = 3)
                 if (d.feeds.size > 1) Surface(Modifier.align(Alignment.TopEnd).padding(4.dp), shape = CircleShape, color = MaterialTheme.colorScheme.secondary) {
                     Text("${d.feeds.size}", Modifier.padding(horizontal = 7.dp, vertical = 2.dp), color = Color.White, style = MaterialTheme.typography.labelMedium)
                 }
@@ -395,7 +395,7 @@ private data class TileDrag(val key: String, val feeds: List<String>, val pointe
     Box(modifier.aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClickLabel = "Abrir carpeta", onClick = onClick).semantics(mergeDescendants = true) { contentDescription = description }.padding(if (tiny) 4.dp else 8.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(if (tiny) 2.dp else 4.dp)) {
             listOf(0, 2).forEach { start -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { (start..start + 1).forEach { i ->
-                Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.onSurface.copy(.06f))) { tile.podcasts.getOrNull(i)?.artworkUrl?.let { AsyncImage(it, null, Modifier.fillMaxSize()) } }
+                Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.onSurface.copy(.06f))) { tile.podcasts.getOrNull(i)?.artworkUrl?.let { PodcastImage(it, null, Modifier.fillMaxSize()) } }
             } } }
         }
         Surface(Modifier.align(Alignment.BottomStart), color = MaterialTheme.colorScheme.primary.copy(.85f), shape = RoundedCornerShape(8.dp)) {
@@ -418,7 +418,7 @@ private data class TileDrag(val key: String, val feeds: List<String>, val pointe
             .clickable(onClickLabel = if (selected != null) (if (selected) "Quitar de la selección" else "Seleccionar") else "Abrir", onClick = onTap)
             .semantics { onLongClick("Opciones") { onMenuChange(true); true }; if (selected != null) this.selected = selected },
             contentAlignment = Alignment.Center) {
-            if (podcast.artworkUrl != null) AsyncImage(podcast.artworkUrl, podcast.title, Modifier.fillMaxSize())
+            if (podcast.artworkUrl != null) PodcastImage(podcast.artworkUrl, podcast.title, Modifier.fillMaxSize())
             else Text(podcast.title, Modifier.padding(if (tiny) 3.dp else 8.dp), style = if (tiny) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = if (tiny) 3 else 4, overflow = TextOverflow.Ellipsis)
             if (selected == true) Icon(Icons.Default.CheckCircle, null, Modifier.align(Alignment.BottomEnd).padding(4.dp).size(if (tiny) 14.dp else 20.dp).background(MaterialTheme.colorScheme.background, CircleShape), tint = MaterialTheme.colorScheme.secondary)
         }

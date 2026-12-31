@@ -104,6 +104,9 @@ data class QueueEntry(
     val artworkUrl: String?,
 )
 
+/** Read-only startup join; adds no persisted columns or database migration. */
+data class QueueRestoreRow(@Embedded val entry: QueueEntry, val duration: String?)
+
 @Entity(tableName = "downloads", indices = [Index("downloadId")])
 data class DownloadEntity(
     @PrimaryKey val episodeId: String,

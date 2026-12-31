@@ -37,8 +37,8 @@ android {
         applicationId = "com.kanso.podcast"
         minSdk = 26
         targetSdk = 36
-        versionCode = 48
-        versionName = "0.4.30"
+        versionCode = 49
+        versionName = "0.4.31"
     }
 
     if (hasUploadSigning) signingConfigs.create("upload") {

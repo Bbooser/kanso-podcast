@@ -37,6 +37,8 @@ internal fun technicalReport(context: Context, playback: PlaybackDiagnosticSnaps
     appendLine("Reproductor: ${playback.state}")
     appendLine("Fuente local: ${playback.local} · Chromecast: ${playback.casting}")
     appendLine("Elementos en cola: ${playback.queueCount} · Código de audio: ${playback.errorCode ?: "Ninguno"}")
+    appendLine("Hitos del proceso desde Application.onCreate (no representan la latencia de cada reapertura):")
+    appendLine(StartupTimings.report().ifBlank { "Sin hitos registrados todavía" })
     appendLine()
     appendLine("Últimos errores locales (máximo 10; sin mensajes de excepción):")
     append(diagnosticEventsText(events))

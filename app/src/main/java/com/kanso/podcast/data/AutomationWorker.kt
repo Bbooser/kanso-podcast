@@ -20,14 +20,14 @@ class AutomationWorker(context: Context, params: WorkerParameters) : CoroutineWo
         val automation = applicationContext.getSharedPreferences("automation", 0)
         AutomationHistory.recent(applicationContext)
         val podcasts = repo.podcastList()
-        val fresh = coroutineScope { podcasts.map { p -> async {
+        val fresh = refreshInBatches(podcasts) { p ->
             val result = repo.refreshNew(p.toModel())
             result.onFailure { failure ->
                 if (failure is CancellationException) throw failure
                 AutomationHistory.record(applicationContext, "error", p.title, "No se pudo actualizar el feed; se conservan los episodios guardados.")
             }
             p to result.getOrDefault(emptyList())
-        } }.awaitAll() }
+        }
         fresh.filter { (p, ids) -> p.notifyNewEpisodes && ids.isNotEmpty() }.forEach { (p, ids) ->
             val titles = ids.mapNotNull { repo.episode(it) }.sortedByDescending { it.publishedAt }.map { it.title }
             NewEpisodeNotifier.notify(applicationContext, p.feedUrl, p.title, titles)
@@ -130,10 +130,14 @@ class AutomationWorker(context: Context, params: WorkerParameters) : CoroutineWo
         }
     }
     companion object {
+        fun ensureScheduled(context: Context, wifiOnly: Boolean) = enqueuePeriodic(context, wifiOnly, ExistingPeriodicWorkPolicy.KEEP)
         fun schedule(context: Context, wifiOnly: Boolean) {
+            enqueuePeriodic(context, wifiOnly, ExistingPeriodicWorkPolicy.UPDATE)
+        }
+        private fun enqueuePeriodic(context: Context, wifiOnly: Boolean, policy: ExistingPeriodicWorkPolicy) {
             val constraints = Constraints.Builder().setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED).build()
-            val request = PeriodicWorkRequestBuilder<AutomationWorker>(6, TimeUnit.HOURS).setConstraints(constraints).build()
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork("kanso_feed_automation", ExistingPeriodicWorkPolicy.UPDATE, request)
+            val request = PeriodicWorkRequestBuilder<AutomationWorker>(6, TimeUnit.HOURS).setInitialDelay(30, TimeUnit.SECONDS).setConstraints(constraints).build()
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork("kanso_feed_automation", policy, request)
         }
     }
 }

@@ -1,4 +1,4 @@
-# Kanso Podcast 0.4.30
+# Kanso Podcast 0.4.31
 Una experiencia de podcast serena: menos mantenimiento, más escucha.
 
 App Android nativa en Kotlin + Jetpack Compose (Material 3), minSdk 26, targetSdk 36.
@@ -41,6 +41,15 @@ Se permite HTTP en claro (vía `res/xml/network_security_config.xml`) solo porqu
 
 ## Compilar
 JDK 17+ (probado con 21) y Android SDK 36: `./gradlew assembleDebug`.
+
+## Novedades 0.4.31
+- Arranque: la revisión de feeds usa hasta tres tareas simultáneas, conserva la programación existente al abrir la app y aplaza 30 s la primera ejecución de un trabajo periódico nuevo. La programación y la apertura de la caché de imágenes se preparan fuera del hilo de interfaz.
+- Actualizaciones de feeds en una transacción: solo se insertan episodios nuevos y se actualizan metadatos que hayan cambiado. Una respuesta idéntica no vuelve a escribir los episodios ni su índice de búsqueda; conserva progreso, favoritos y archivado.
+- Restauración de la cola con una sola consulta que une las URLs y duraciones actuales. Vista previa local del episodio, portada, posición y duración durante la conexión con MediaSession; si falta información, muestra «Recuperando reproducción» en lugar de controles vacíos.
+- Las portadas reutilizan la caché existente y tienen una imagen provisional al cargar o fallar. Los reportes incluyen hitos del arranque del proceso para distinguir biblioteca, sesión y primera portada.
+- Ajustes → Automatización → Descargar al reproducir (activado de forma predeterminada): solicita la copia al empezar la reproducción real, sin bloquear el audio ni descargar toda la cola en pausa. Reutiliza solicitudes y archivos existentes; respeta red sin consumo medido, máximo por podcast y presupuesto de almacenamiento. Los límites se estiman con 128 MB por audio desconocido y no son un tamaño máximo estricto.
+- La copia usa DownloadManager en paralelo a la reproducción: puede duplicar la transferencia del episodio durante esa sesión. Un archivo completo queda disponible para la siguiente apertura o reintento; no se reproduce un archivo parcial. Desactivar la opción evita nuevas solicitudes, sin cancelar las que ya están en proceso.
+- `versionName 0.4.31`, `versionCode 49`. La base de datos conserva el esquema 5; no se elimina ni reinicia la biblioteca.
 
 ## Novedades 0.4.30
 - Perfil → Ayuda y reportes: vista previa, descripción manual, compartir mediante Android y guardar como .txt. No envía información automáticamente.

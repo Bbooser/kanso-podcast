@@ -71,7 +71,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 
-@Composable private fun AnimatedTransportButton(icon: ImageVector, label: String, onClick: () -> Unit, size: Dp = 56.dp, filled: Boolean = false) {
+@Composable private fun AnimatedTransportButton(icon: ImageVector, label: String, onClick: () -> Unit, size: Dp = 56.dp, filled: Boolean = false, enabled: Boolean = true) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) .86f else 1f, spring(dampingRatio = .55f), label = "transportPress")
@@ -81,9 +81,9 @@ import androidx.compose.ui.semantics.stateDescription
             Icon(current, label, Modifier.size(if (filled) size / 2 else 32.dp))
         }
     }
-    if (filled) FilledIconButton(onClick, m, interactionSource = interaction,
+    if (filled) FilledIconButton(onClick, m, enabled = enabled, interactionSource = interaction,
         colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.secondary, contentColor = Color.White)) { content() }
-    else IconButton(onClick, m, interactionSource = interaction) { content() }
+    else IconButton(onClick, m, enabled = enabled, interactionSource = interaction) { content() }
 }
 
 @Composable internal fun MiniPlayer(player: PlayerConnection, onExpand: () -> Unit, onQueue: () -> Unit) {
@@ -95,9 +95,9 @@ import androidx.compose.ui.semantics.stateDescription
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(player.title, color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(if (player.error != null) "No se pudo cargar · Reintentar" else if (player.retryAttempt > 0) "Reconectando · intento ${player.retryAttempt} de 3" else if (player.preparing || player.buffering) "Cargando audio…" else if (!player.playing) "En pausa · ${player.podcast}" else player.podcast, color = MaterialTheme.colorScheme.onPrimary.copy(.65f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (player.restoring) "Recuperando sesión…" else if (player.error != null) "No se pudo cargar · Reintentar" else if (player.retryAttempt > 0) "Reconectando · intento ${player.retryAttempt} de 3" else if (player.preparing || player.buffering) "Cargando audio…" else if (!player.playing) "En pausa · ${player.podcast}" else player.podcast, color = MaterialTheme.colorScheme.onPrimary.copy(.65f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Box(Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onPrimary).clickable(onClickLabel = player.transportLabel, onClick = player::toggle), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onPrimary).clickable(enabled = !player.restoring && player.controller != null, onClickLabel = player.transportLabel, onClick = player::toggle), contentAlignment = Alignment.Center) {
                     Icon(if (player.error != null) Icons.Default.Refresh else if (player.pauseAvailable) Icons.Default.Pause else Icons.Default.PlayArrow, player.transportLabel, tint = MaterialTheme.colorScheme.primary)
                 }
                 IconButton(onClick = onQueue) { Icon(Icons.AutoMirrored.Outlined.QueueMusic, "A continuación", tint = MaterialTheme.colorScheme.onPrimary) }
@@ -141,6 +141,17 @@ internal class NowPlayingViewModel(app: android.app.Application) : AndroidViewMo
 private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capítulos"), Transcript("Transcripción"), Bookmarks("Marcadores") }
 
 @Composable internal fun NowPlayingScreen(player: PlayerConnection, onBack: () -> Unit, modifier: Modifier, vm: NowPlayingViewModel = viewModel()) {
+    if (player.episodeId.isBlank() || player.restorationFailed) {
+        Column(modifier.padding(Kanso.screenPadding), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            ScreenHeader(if (player.restoring) "Recuperando reproducción" else "Reproducción", onBack = onBack)
+            if (player.restoring) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("Estamos recuperando el episodio y la cola guardada.")
+            } else Text(if (player.restorationFailed || player.error != null) "No pudimos recuperar la sesión. Abre un episodio desde tu biblioteca para continuar." else "Elige un episodio de tu biblioteca para empezar.")
+            OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("Volver a la biblioteca") }
+        }
+        return
+    }
     LaunchedEffect(player.episodeId) { vm.load(player.episodeId) }
     val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
     var timerMenu by remember { mutableStateOf(false) }
@@ -230,14 +241,14 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
         val artwork: @Composable (Modifier) -> Unit = { m ->
             Box(m, contentAlignment = Alignment.Center) {
                 Box(Modifier.widthIn(max = 340.dp).aspectRatio(1f, matchHeightConstraintsFirst = true).clip(RoundedCornerShape(if (compact) 20.dp else 32.dp)).background(MaterialTheme.colorScheme.secondary), contentAlignment = Alignment.Center) {
-                    if (art != null) AsyncImage(art, player.title, Modifier.fillMaxSize()) else Icon(Icons.Outlined.GraphicEq, null, Modifier.size(64.dp), tint = Color.White)
+                    if (art != null) PodcastImage(art, player.title, Modifier.fillMaxSize()) else Icon(Icons.Outlined.GraphicEq, null, Modifier.size(64.dp), tint = Color.White)
                 }
             }
         }
         val header: @Composable () -> Unit = {
             Box(Modifier.fillMaxWidth()) {
                 IconButton(onClick = onBack, Modifier.align(Alignment.CenterStart)) { Icon(Icons.Default.KeyboardArrowDown, "Cerrar reproductor y volver") }
-                Text(if (player.casting) "CHROMECAST" else if (player.error != null) "NO SE PUDO CARGAR" else if (player.retryAttempt > 0) "RECONECTANDO" else if (player.preparing || player.buffering) "CARGANDO" else if (player.playing) "REPRODUCIENDO" else "EN PAUSA", Modifier.align(Alignment.Center), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                Text(if (player.restoring) "RECUPERANDO SESIÓN" else if (player.casting) "CHROMECAST" else if (player.error != null) "NO SE PUDO CARGAR" else if (player.retryAttempt > 0) "RECONECTANDO" else if (player.preparing || player.buffering) "CARGANDO" else if (player.playing) "REPRODUCIENDO" else "EN PAUSA", Modifier.align(Alignment.Center), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                 Row(Modifier.align(Alignment.CenterEnd)) {
                     IconButton(onClick = ::shareEpisode) { Icon(Icons.Default.Share, "Compartir episodio desde el minuto actual") }
                     CastButton(player)
@@ -256,7 +267,7 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
                 if (currentChapter != null) Text(currentChapter.title, Modifier.fillMaxWidth().padding(top = 2.dp), color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(if (compact) 4.dp else Kanso.itemGap))
                 val shown = dragging ?: player.position.toFloat()
-                Slider(value = shown.coerceIn(0f, player.duration.coerceAtLeast(1).toFloat()), onValueChange = { dragging = it }, onValueChangeFinished = { dragging?.let { player.controller?.seekTo(it.toLong()) }; dragging = null }, valueRange = 0f..player.duration.coerceAtLeast(1).toFloat(), modifier = Modifier.semantics { contentDescription = "Posición de reproducción"; stateDescription = "${formatTime(shown.toLong())} de ${formatTime(player.duration)}" })
+                Slider(value = shown.coerceIn(0f, player.duration.coerceAtLeast(1).toFloat()), enabled = !player.restoring && player.duration > 0, onValueChange = { dragging = it }, onValueChangeFinished = { dragging?.let { player.controller?.seekTo(it.toLong()) }; dragging = null }, valueRange = 0f..player.duration.coerceAtLeast(1).toFloat(), modifier = Modifier.semantics { contentDescription = "Posición de reproducción"; stateDescription = "${formatTime(shown.toLong())} de ${formatTime(player.duration)}" })
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(formatTime(shown.toLong()), style = MaterialTheme.typography.labelSmall, color = muted)
                     Text("−${formatTime((player.duration - shown.toLong()).coerceAtLeast(0))}", style = MaterialTheme.typography.labelSmall, color = muted)
@@ -273,11 +284,11 @@ private enum class PlayerTab(val label: String) { Queue("Cola"), Chapters("Capí
                 Spacer(Modifier.height(if (compact) 2.dp else Kanso.itemGap))
                 val play = if (compact) 64.dp else 80.dp
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    AnimatedTransportButton(Icons.Default.SkipPrevious, "Anterior", { val prev = vm.chapters.lastOrNull { it.startMs < player.position - 3_000 }; if (prev != null) player.controller?.seekTo(prev.startMs) else player.controller?.seekToPreviousMediaItem() }, size = 48.dp)
-                    AnimatedTransportButton(Icons.Outlined.Replay, "Retroceder ${player.backSeconds} segundos", player::skipBack)
-                    AnimatedTransportButton(if (player.error != null) Icons.Default.Refresh else if (player.pauseAvailable) Icons.Default.Pause else Icons.Default.PlayArrow, player.transportLabel, player::toggle, play, filled = true)
-                    AnimatedTransportButton(Icons.Outlined.FastForward, "Adelantar ${player.forwardSeconds} segundos", player::skipForward)
-                    AnimatedTransportButton(Icons.Default.SkipNext, "Siguiente", { val next = vm.chapters.firstOrNull { it.startMs > player.position + 1_000 }; if (next != null) player.controller?.seekTo(next.startMs) else player.controller?.seekToNextMediaItem() }, size = 48.dp)
+                    AnimatedTransportButton(Icons.Default.SkipPrevious, "Anterior", { val prev = vm.chapters.lastOrNull { it.startMs < player.position - 3_000 }; if (prev != null) player.controller?.seekTo(prev.startMs) else player.controller?.seekToPreviousMediaItem() }, size = 48.dp, enabled = !player.restoring)
+                    AnimatedTransportButton(Icons.Outlined.Replay, "Retroceder ${player.backSeconds} segundos", player::skipBack, enabled = !player.restoring)
+                    AnimatedTransportButton(if (player.error != null) Icons.Default.Refresh else if (player.pauseAvailable) Icons.Default.Pause else Icons.Default.PlayArrow, player.transportLabel, player::toggle, play, filled = true, enabled = !player.restoring && player.controller != null)
+                    AnimatedTransportButton(Icons.Outlined.FastForward, "Adelantar ${player.forwardSeconds} segundos", player::skipForward, enabled = !player.restoring)
+                    AnimatedTransportButton(Icons.Default.SkipNext, "Siguiente", { val next = vm.chapters.firstOrNull { it.startMs > player.position + 1_000 }; if (next != null) player.controller?.seekTo(next.startMs) else player.controller?.seekToNextMediaItem() }, size = 48.dp, enabled = !player.restoring)
                 }
                 Spacer(Modifier.height(if (compact) 0.dp else Kanso.itemGap))
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {

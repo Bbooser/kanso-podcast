@@ -12,13 +12,15 @@ import com.kanso.podcast.ui.KansoApp
 import com.kanso.podcast.ui.KansoPalette
 import com.kanso.podcast.ui.KansoTheme
 import com.kanso.podcast.data.AutomationWorker
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         com.kanso.podcast.data.NewEpisodeNotifier.ensureChannel(this)
         if (savedInstanceState == null) com.kanso.podcast.ui.IncomingImports.accept(intent)
-        AutomationWorker.schedule(this, getSharedPreferences("automation", MODE_PRIVATE).getBoolean("wifi_only", true))
         setContent {
             val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
             LaunchedEffect(Unit) { if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
@@ -42,6 +44,11 @@ class MainActivity : ComponentActivity() {
                     onPaletteChange = { palette = it; prefs.edit().putString("palette", it.name).apply() }
                 )
             }
+        }
+        lifecycleScope.launch(Dispatchers.IO) {
+            // Warm the existing singleton/cache journal off the UI thread.
+            runCatching { coil3.SingletonImageLoader.get(applicationContext).diskCache?.size }
+            AutomationWorker.ensureScheduled(this@MainActivity, getSharedPreferences("automation", MODE_PRIVATE).getBoolean("wifi_only", true))
         }
     }
 

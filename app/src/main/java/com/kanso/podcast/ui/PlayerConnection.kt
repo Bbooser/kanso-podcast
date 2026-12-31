@@ -72,6 +72,7 @@ internal val SPEEDS = listOf(0.8f, 1f, 1.2f, 1.5f, 1.8f, 2f, 2.5f, 3f)
 /** UI-side mirror of the playback session. State lives in the service; this only observes and sends commands. */
 internal class PlayerConnection(private val context: Context) {
     private val repo = KansoRepository.get(context)
+    private val preview = com.kanso.podcast.playback.PlaybackPreview.read(context.getSharedPreferences("playback_session", 0))
     val scope: CoroutineScope = MainScope() + kotlinx.coroutines.CoroutineExceptionHandler { _, failure ->
         preparing = false
         error = "No pudimos preparar el episodio. Intenta de nuevo."
@@ -79,17 +80,19 @@ internal class PlayerConnection(private val context: Context) {
         com.kanso.podcast.diagnostics.LocalDiagnostics.record(context, com.kanso.podcast.diagnostics.DiagnosticKind.COMMAND, failure)
     }
     var controller: MediaController? = null
-    var title by mutableStateOf("")
-    var podcast by mutableStateOf("")
+    var title by mutableStateOf(preview?.title.orEmpty())
+    var podcast by mutableStateOf(preview?.artist.orEmpty())
+    var restoring by mutableStateOf(true)
+    var restorationFailed by mutableStateOf(false)
     var playing by mutableStateOf(false)
     var wantsPlayback by mutableStateOf(false)
     var retryAttempt by mutableIntStateOf(0)
     val pauseAvailable get() = error == null && (playing || wantsPlayback || preparing)
     val transportLabel get() = if (error != null) "Reintentar" else if (pauseAvailable) "Pausar" else "Reproducir"
-    var episodeId by mutableStateOf("")
-    var artwork by mutableStateOf<String?>(null)
-    var position by mutableLongStateOf(0L)
-    var duration by mutableLongStateOf(0L)
+    var episodeId by mutableStateOf(preview?.id.orEmpty())
+    var artwork by mutableStateOf(preview?.artwork)
+    var position by mutableLongStateOf(preview?.position ?: 0L)
+    var duration by mutableLongStateOf(preview?.duration ?: 0L)
     var openRequest by mutableIntStateOf(0)
     var error by mutableStateOf<String?>(null)
     var preparing by mutableStateOf(false)
@@ -120,7 +123,8 @@ internal class PlayerConnection(private val context: Context) {
         // Keep a durable URL in the timeline. The service resolves the downloaded
         // file when opening audio, including notification/Auto playback and seeks.
         return MediaItem.Builder().setMediaId(e.id).setUri(e.audioUrl)
-            .setMediaMetadata(MediaMetadata.Builder().setTitle(e.title).setArtist(podcastTitle).setArtworkUri((e.artworkUrl ?: fallbackArtwork)?.let(Uri::parse)).build()).build()
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(e.title).setArtist(podcastTitle).setArtworkUri((e.artworkUrl ?: fallbackArtwork)?.let(Uri::parse))
+                .setExtras(Bundle().apply { putLong(com.kanso.podcast.playback.EXTRA_EPISODE_DURATION, com.kanso.podcast.data.LibrarySearch.durationMs(e.duration)) }).build()).build()
     }
 
     private fun mediaItemsFor(rows: List<EpisodeRow>): List<MediaItem> =
@@ -376,6 +380,11 @@ internal class PlayerConnection(private val context: Context) {
     fun cycleSpeed() { speed = SPEEDS.firstOrNull { it > speed + 0.01f } ?: SPEEDS.first(); controller?.setPlaybackSpeed(speed) }
     fun setSleepTimer(minutes: Int) { controller?.sendCustomCommand(SessionCommand(KansoPlaybackService.COMMAND_SLEEP_TIMER, Bundle.EMPTY), Bundle().apply { putInt(KansoPlaybackService.ARG_MINUTES, minutes) }) }
     fun readSleepExtras(extras: Bundle) {
+        restoring = extras.getBoolean("restoring_session", false)
+        restorationFailed = extras.getBoolean("restoration_failed", false)
+        if (!restoring && controller?.mediaItemCount == 0 && pending == null && !preparing) {
+            title = ""; podcast = ""; artwork = null; episodeId = ""; position = 0L; duration = 0L
+        }
         retryAttempt = extras.getInt("retry_attempt", 0)
         localSource = extras.getBoolean("local_source", false)
         sleepAt = extras.getLong(KansoPlaybackService.EXTRA_SLEEP_AT, 0L); sleepEndOfEpisode = extras.getBoolean(KansoPlaybackService.EXTRA_SLEEP_END_OF_EPISODE, false)
@@ -387,7 +396,10 @@ internal class PlayerConnection(private val context: Context) {
     fun attach(c: MediaController) {
         controller = c
         fun syncQueue() { val automatic = context.getSharedPreferences("queue_origins", 0).getStringSet("automatic", emptySet()).orEmpty(); currentIndex = c.currentMediaItemIndex.coerceAtLeast(0); queue.clear(); for (i in 0 until c.mediaItemCount) { val item = c.getMediaItemAt(i); queue.add(QueueItem(item.mediaId, item.mediaMetadata.title?.toString().orEmpty(), item.mediaMetadata.artist?.toString().orEmpty(), item.mediaMetadata.artworkUri?.toString(), item.mediaId in automatic)) } }
-        fun syncMetadata() { c.currentMediaItem?.let { item -> title = item.mediaMetadata.title?.toString().orEmpty(); podcast = item.mediaMetadata.artist?.toString().orEmpty(); artwork = item.mediaMetadata.artworkUri?.toString(); episodeId = item.mediaId
+        fun syncMetadata() { c.currentMediaItem?.let { item ->
+            val sameEpisode = episodeId == item.mediaId
+            duration = com.kanso.podcast.playback.knownPlaybackDuration(c.duration, item.mediaMetadata.extras?.getLong(com.kanso.podcast.playback.EXTRA_EPISODE_DURATION, 0) ?: 0, if (sameEpisode) duration else 0)
+            title = item.mediaMetadata.title?.toString().orEmpty(); podcast = item.mediaMetadata.artist?.toString().orEmpty(); artwork = item.mediaMetadata.artworkUri?.toString(); episodeId = item.mediaId
             localSource = item.localConfiguration?.uri?.scheme == "file"
         } }
         syncQueue(); syncMetadata(); playing = c.isPlaying; speed = c.playbackParameters.speed; readSleepExtras(c.sessionExtras)
@@ -424,10 +436,14 @@ internal class PlayerConnection(private val context: Context) {
             .buildAsync()
         future.addListener({ runCatching { future.get() }.onSuccess(connection::attach).onFailure {
             connection.preparing = false
+            connection.restoring = false
             connection.error = "No se pudo conectar con el reproductor. Cierra y vuelve a abrir la app."
         } }, ContextCompat.getMainExecutor(context))
         onDispose { MediaController.releaseFuture(future); connection.controller = null; connection.scope.cancel() }
     }
-    LaunchedEffect(Unit) { while (true) { connection.controller?.let { connection.position = it.currentPosition.coerceAtLeast(0); connection.duration = it.duration.coerceAtLeast(0) }; delay(500) } }
+    LaunchedEffect(Unit) { while (true) { connection.controller?.takeIf { !connection.restoring && it.currentMediaItem != null }?.let {
+        connection.position = it.currentPosition.coerceAtLeast(0)
+        connection.duration = com.kanso.podcast.playback.knownPlaybackDuration(it.duration, it.currentMediaItem?.mediaMetadata?.extras?.getLong(com.kanso.podcast.playback.EXTRA_EPISODE_DURATION, 0) ?: 0, connection.duration)
+    }; delay(500) } }
     return connection
 }

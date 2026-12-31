@@ -79,6 +79,7 @@ internal class SettingsViewModel(app: android.app.Application) : AndroidViewMode
     } }
     var count by remember { mutableIntStateOf(prefs.getInt("download_count", 0)) }; var days by remember { mutableIntStateOf(prefs.getInt("delete_days", 7)) }
     var archive by remember { mutableStateOf(prefs.getBoolean("archive_finished", true)) }; var wifi by remember { mutableStateOf(prefs.getBoolean("wifi_only", true)) }
+    var downloadOnPlay by remember { mutableStateOf(prefs.getBoolean("download_on_play", true)) }
     fun persist() { prefs.edit().putInt("download_count", count).putInt("delete_days", days).putBoolean("archive_finished", archive).putBoolean("wifi_only", wifi).apply(); AutomationWorker.schedule(context, wifi) }
     var autoQueue by remember { mutableStateOf(com.kanso.podcast.data.AutoQueueMode.resolve(null, prefs.getString("auto_queue", null))) }
     // Backup / restore (.kansobackup through the system file picker)
@@ -135,6 +136,8 @@ internal class SettingsViewModel(app: android.app.Application) : AndroidViewMode
         item { ToggleSetting(Icons.Outlined.Timer, "Bajar volumen al terminar temporizador", fade) { fade = it; playback.edit().putBoolean("sleep_fade", it).apply() } }
         item { Text("Reduce el volumen en los últimos 10 segundos del temporizador por minutos.", style = MaterialTheme.typography.bodySmall) }
         item { SectionLabel("Automatización") }
+        item { ToggleSetting(Icons.Outlined.DownloadForOffline, "Descargar al reproducir", downloadOnPlay) { downloadOnPlay = it; prefs.edit().putBoolean("download_on_play", it).apply() } }
+        item { Text("Al empezar a escuchar se guarda una copia en segundo plano. La reproducción y la copia usan transferencias separadas. Respeta Wi-Fi, máximo por podcast y espacio disponible; con solo Wi-Fi puede quedar en espera. Desactivarlo evita nuevas solicitudes y no cancela las que ya están en proceso.", style = MaterialTheme.typography.bodySmall) }
         item { NumberSetting(Icons.Outlined.Download, "Descargas por podcast", if (count == 0) "Desactivadas" else "$count episodios nuevos", count, 0..10) { count = it; persist() } }
         item { AutomaticDownloadLimits() }
         item { ToggleSetting(Icons.Outlined.Inventory2, "Archivar al terminar", archive) { archive = it; persist() } }

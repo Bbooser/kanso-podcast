@@ -50,6 +50,8 @@ import com.kanso.podcast.model.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.layout.ContentScale
 
 /** Shared spacing and shapes so every screen breathes the same way. */
 object Kanso {
@@ -92,7 +94,14 @@ internal fun <T> Flow<T>.stateIn(vm: AndroidViewModel, initial: T): StateFlow<T>
 }
 
 @Composable internal fun Artwork(url: String?, description: String, size: Dp, shape: androidx.compose.ui.graphics.Shape = Kanso.art) {
-    AsyncImage(url, description, Modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant))
+    PodcastImage(url, description, Modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant))
+}
+
+@Composable internal fun PodcastImage(url: String?, description: String?, modifier: Modifier) {
+    val fallback = rememberVectorPainter(Icons.Outlined.Podcasts)
+    AsyncImage(url, description, modifier, placeholder = fallback, error = fallback, contentScale = ContentScale.Crop,
+        onSuccess = { com.kanso.podcast.diagnostics.StartupTimings.mark("first_artwork") },
+        onError = { com.kanso.podcast.diagnostics.StartupTimings.mark("first_artwork_error") })
 }
 
 /** Remaining/total label in the Pocket style: "23 min restantes", "1 h 5 min", "Escuchado". */

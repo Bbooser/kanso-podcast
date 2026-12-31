@@ -20,19 +20,22 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
+import androidx.room.withTransaction
 
 /** Single source of truth for library, episodes, queue and downloads, backed by Room. */
 data class ImportSummary(val added: Int, val skipped: Int, val failed: Int, val unreachable: Int = 0)
 
 class KansoRepository private constructor(context: Context) {
     private val app = context.applicationContext
-    private val dao = KansoDatabase.get(app).dao()
+    private val database = KansoDatabase.get(app)
+    private val dao = database.dao()
     private val directory = PodcastDirectory()
     val backups by lazy { BackupManager(app, dao) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -44,7 +47,7 @@ class KansoRepository private constructor(context: Context) {
     private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { ready.await(); block() }
 
     // Library
-    val podcastEntities: Flow<List<PodcastEntity>> = gated { dao.podcasts() }
+    val podcastEntities: Flow<List<PodcastEntity>> = gated { dao.podcasts() }.onEach { com.kanso.podcast.diagnostics.StartupTimings.mark("library_data") }
     val podcasts: Flow<List<PodcastSearchResult>> = podcastEntities.map { list -> list.map(PodcastEntity::toModel) }
     val folders: Flow<List<String>> = gated { dao.folders() }
     val podcastLibraryStats: Flow<List<com.kanso.podcast.data.db.PodcastLibraryStat>> = gated { dao.podcastLibraryStats() }
@@ -141,20 +144,24 @@ class KansoRepository private constructor(context: Context) {
     }
     suspend fun search(query: String) = directory.search(query)
 
-    suspend fun saveFeed(feed: PodcastFeed): List<String> = io {
+    suspend fun saveFeed(feed: PodcastFeed): List<String> = io { database.withTransaction {
         val url = feed.podcast.feedUrl
         feed.podcast.let { dao.fillPodcastMetadata(url, it.title, it.author, it.artworkUrl, FeedParser.IMPORTED_AUTHOR, it.genre.takeIf { g -> g != "Podcast" }.orEmpty()) }
-        val entities = feed.episodes.mapIndexed { i, e -> EpisodeEntity(e.id, url, e.title, e.description, e.audioUrl, e.published, e.publishedAt, e.duration, e.artworkUrl, i, chaptersUrl = e.chaptersUrl, transcriptUrl = e.transcriptUrl, transcriptType = e.transcriptType) }
-        val rowIds = dao.insertEpisodes(entities)
-        dao.updateMetadata(entities.map { EpisodeMetadata(it.id, it.podcastFeedUrl, it.title, it.description, it.audioUrl, it.published, it.publishedAt, it.duration, it.artworkUrl, it.sortIndex, it.chaptersUrl, it.transcriptUrl, it.transcriptType) })
-        val inserted = entities.filterIndexed { i, _ -> rowIds.getOrNull(i) != -1L }.map { it.id }
+        val entities = feed.episodes.distinctBy { it.id }.mapIndexed { i, e -> EpisodeEntity(e.id, url, e.title, e.description, e.audioUrl, e.published, e.publishedAt, e.duration, e.artworkUrl, i, chaptersUrl = e.chaptersUrl, transcriptUrl = e.transcriptUrl, transcriptType = e.transcriptType) }
+        val before = dao.episodeMetadataFor(url).associateBy { it.id }
+        val fresh = entities.filter { it.id !in before }
+        val rowIds = if (fresh.isEmpty()) emptyList() else dao.insertEpisodes(fresh)
+        val changed = entities.map { EpisodeMetadata(it.id, it.podcastFeedUrl, it.title, it.description, it.audioUrl, it.published, it.publishedAt, it.duration, it.artworkUrl, it.sortIndex, it.chaptersUrl, it.transcriptUrl, it.transcriptType) }
+            .filter { before[it.id]?.let { old -> old != it } == true }
+        if (changed.isNotEmpty()) dao.updateMetadata(changed)
+        val inserted = fresh.filterIndexed { i, _ -> rowIds.getOrNull(i) != -1L }.map { it.id }
         if (inserted.isNotEmpty()) {
             val pending = inserted.chunked(500).flatMap { dao.pendingFor(it) }
             pending.forEach { dao.applyState(it.episodeId, it.listened, it.favorite, it.archived, it.progressMs) }
             if (pending.isNotEmpty()) dao.deletePending(pending.map { it.episodeId })
         }
         inserted
-    }
+    } }
 
     suspend fun setProgress(id: String, ms: Long) = io { dao.setProgress(id, ms, System.currentTimeMillis()) }
     suspend fun markFinished(id: String) = io {
@@ -226,6 +233,7 @@ class KansoRepository private constructor(context: Context) {
 
     // Queue
     suspend fun queue() = io { dao.queue() }
+    suspend fun restorableQueue() = io { dao.restorableQueue() }
     suspend fun replaceQueue(items: List<QueueEntry>) = io { dao.replaceQueue(items) }
 
     // Downloads
